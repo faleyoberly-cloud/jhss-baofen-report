@@ -189,22 +189,28 @@ const ShareView = (() => {
             <div class="ps-card-head"><h2>${h(radarHeading)}</h2><small>${dimCount ? `${dimCount} 维上海新高考素养` : "一眼看懂强弱项"}</small></div>
             ${radarHtml ? `<div class="ps-radar-wrap">${radarHtml}</div>` : ""}
             <div class="ps-dim-list">
-              ${(s.abilities || []).map((d) => `<div class="ps-dim-item ${d.tested === false ? "is-untested" : ""}">
-                <div class="ps-dim-top"><b>${h(d.name)}</b><span class="ps-dim-badge" style="background:${h(d.color)};">${h(d.level)}</span></div>
+              ${(s.abilities || []).map((d) => {
+                const lvl = d.level === "基本稳固" ? "努力提升" : (d.level === "已过关" ? "" : (d.level || ""));
+                return `<div class="ps-dim-item ${d.tested === false ? "is-untested" : ""}">
+                <div class="ps-dim-top"><b>${h(d.name)}</b>${lvl ? `<span class="ps-dim-badge" style="background:${h(d.color)};">${h(lvl)}</span>` : ""}</div>
                 <div>${h(d.comment)}</div>
                 ${d.weakLeaves?.length ? `<div class="ps-dim-leaves"><span>薄弱细目</span>${d.weakLeaves.map((lf) => `<em>${h(lf)}</em>`).join("")}</div>` : ""}
-              </div>`).join("")}
+              </div>`;
+              }).join("")}
             </div>
           </section>
 
           <section class="ps-card">
             <div class="ps-card-head"><h2>${hasKnowledgeTree ? "知识体系专题掌握图谱" : "各知识板块掌握度"}</h2><small>${hasKnowledgeTree ? `共考查 ${allTopics.length} 个二级专题` : "按卷面板块评估"}</small></div>
             <div class="ps-sec-list">
-              ${shownTopics.map((sec) => `<div class="ps-sec-row">
-                <div class="ps-sec-row-top"><b>${h(sec.name)}</b><span style="color:${h(sec.color)};font-weight:700;font-size:12px;">${h(sec.level)}</span></div>
+              ${shownTopics.map((sec) => {
+                const lvl = sec.level === "基本稳固" ? "努力提升" : (sec.level === "已过关" ? "" : (sec.level || ""));
+                return `<div class="ps-sec-row">
+                <div class="ps-sec-row-top"><b>${h(sec.name)}</b>${lvl ? `<span style="color:${h(sec.color)};font-weight:700;font-size:12px;">${h(lvl)}</span>` : ""}</div>
                 <div class="ps-sec-bar"><i style="width:${Math.max(8, sec.pct || 0)}%;background:${h(sec.color)};"></i></div>
                 ${sec.subHint ? `<div class="ps-sec-sub ${sec.weakPoints?.length ? "has-weak" : ""}">${h(sec.subHint)}</div>` : ""}
-              </div>`).join("")}
+              </div>`;
+              }).join("")}
             </div>
             ${passedChips.length ? `<div class="ps-passed-box">
               <div class="ps-passed-title">✓ 其余 ${passedChips.length} 个已过关知识专题</div>

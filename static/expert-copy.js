@@ -125,8 +125,8 @@ const ExpertCopy = (() => {
 
   function levelTag(rate) {
     if (hasKD()) return KnowledgeDiagnosis.levelTag(rate);
-    if (rate >= 0.88) return { label: "已过关", tone: "strong", color: "#157347" };
-    if (rate >= 0.70) return { label: "基本稳固", tone: "steady", color: "#2b6cb0" };
+    if (rate >= 0.88) return { label: "", tone: "strong", color: "#157347" };
+    if (rate >= 0.70) return { label: "努力提升", tone: "steady", color: "#2b6cb0" };
     if (rate >= 0.45) return { label: "核心提分区", tone: "focus", color: "#b55228" };
     return { label: "急需补漏", tone: "urgent", color: "#a42646" };
   }

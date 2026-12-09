@@ -114,9 +114,10 @@ const PlanPrint = (() => {
     const svg = `<svg role="img" aria-label="知识体系二级专题掌握图谱" viewBox="0 0 330 ${H}" style="max-height:68mm">${list.map((t, i) => {
       const y = 13 + i * rowH;
       const rate = Math.max(0, Math.min(1, t.rate ?? (t.pct || 0) / 100));
+      const lvlText = t.level === "基本稳固" ? "努力提升" : (t.level === "已过关" ? "" : (t.level || ""));
       return `<g>
         <text x="0" y="${y}" class="bp-kt-name">${h(clip(t.name, 14))}</text>
-        <text x="328" y="${y}" text-anchor="end" class="bp-kt-lvl" style="fill:${h(t.color)}">${h(t.level)}</text>
+        ${lvlText ? `<text x="328" y="${y}" text-anchor="end" class="bp-kt-lvl" style="fill:${h(t.color)}">${h(lvlText)}</text>` : ""}
         <rect y="${y + 5}" width="328" height="5.5" rx="2.75" fill="#eeeaf2"/>
         <rect y="${y + 5}" width="${(rate > 0 ? Math.max(10, 328 * rate) : 8).toFixed(1)}" height="5.5" rx="2.75" fill="${h(t.color)}"/>
         <text x="0" y="${y + 22}" class="bp-kt-sub">${h(clip(t.subHint, 29))}</text>
