@@ -1,0 +1,13 @@
+**
+!*.py
+!offline_runtime.js
+!static/
+!static/**
+!data/
+!data/papers.json
+!data/rules.json
+!data/syllabuses.json
+!data/tags.json
+!middle_platform_kit/
+!middle_platform_kit/deploy/
+!middle_platform_kit/deploy/requirements.txt

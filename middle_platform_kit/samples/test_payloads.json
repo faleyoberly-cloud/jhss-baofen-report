@@ -1,0 +1,320 @@
+{
+  "case_1_december_math_admitted": {
+    "event": "EVALUATION_WORK_ORDER_COMPLETED",
+    "workOrderId": "DEMO-workOrderId-ded8b355",
+    "answerCardNo": "DEMO-answerCardNo-f6320735",
+    "productLineId": "350848578677248000",
+    "productLineName": "高中私塾",
+    "evaluationType": "STAGE",
+    "gradeId": "910000000000000002",
+    "gradeName": "高三",
+    "subjectId": "910000000000000082",
+    "subjectName": "数学",
+    "reviewStatus": "COMPLETED",
+    "validity": "VALID",
+    "evaluationId": "DEMO-evaluationId-0381ff29",
+    "evaluationName": "高三数学高中私塾2026年12月阶段考",
+    "evaluationExamId": "DEMO-evaluationExamId-e6d8693a",
+    "examName": "高三数学2026年12月阶段考",
+    "examMonth": "2026-12",
+    "paperId": "DEMO-paperId-a59baae8",
+    "paperName": "高三数学高中私塾2026年12月阶段考卷",
+    "fullScore": 150,
+    "createTime": "2026-12-12 14:20:00",
+    "reviewedAt": "2026-12-13 10:15:00",
+    "student": {
+      "studentId": "DEMO-studentId-8142b60a",
+      "studentNo": "DEMO-studentNo-f47667a0",
+      "studentName": "联调合成学生1",
+      "classId": "DEMO-classId-13c94c4d",
+      "className": "26秋高三数学领航1班【五角场校区】",
+      "classLevelName": "S(领航)",
+      "campusName": "五角场校区",
+      "teacherName": "联调合成教师"
+    },
+    "questionScores": [
+      {
+        "questionId": "m_1",
+        "displayNo": "1",
+        "sectionLabel": "填空题",
+        "fullScore": 10,
+        "earnedScore": 10,
+        "difficulty": "EASY",
+        "difficultyCoefficient": 88,
+        "knowledgeTags": [
+          "集合与逻辑｜集合的运算｜集合的交集运算"
+        ]
+      },
+      {
+        "questionId": "m_2",
+        "displayNo": "2",
+        "sectionLabel": "填空题",
+        "fullScore": 15,
+        "earnedScore": 10,
+        "difficulty": "EASY",
+        "difficultyCoefficient": 78,
+        "knowledgeTags": [
+          "函数｜三角函数｜正弦型函数图像与性质"
+        ]
+      },
+      {
+        "questionId": "m_3",
+        "displayNo": "3",
+        "sectionLabel": "填空题",
+        "fullScore": 15,
+        "earnedScore": 15,
+        "difficulty": "MEDIUM",
+        "difficultyCoefficient": 66,
+        "knowledgeTags": [
+          "几何｜空间直线与平面｜直线与平面平行的判定"
+        ]
+      },
+      {
+        "questionId": "m_4",
+        "displayNo": "4",
+        "sectionLabel": "选择题",
+        "fullScore": 20,
+        "earnedScore": 15,
+        "difficulty": "MEDIUM",
+        "difficultyCoefficient": 58,
+        "knowledgeTags": [
+          "函数｜三角｜解三角形｜正弦定理"
+        ]
+      },
+      {
+        "questionId": "m_5",
+        "displayNo": "5",
+        "sectionLabel": "解答题",
+        "fullScore": 25,
+        "earnedScore": 25,
+        "difficulty": "MEDIUM",
+        "difficultyCoefficient": 62,
+        "knowledgeTags": [
+          "几何｜圆锥曲线｜椭圆的方程与性质"
+        ]
+      },
+      {
+        "questionId": "m_6",
+        "displayNo": "6",
+        "sectionLabel": "解答题",
+        "fullScore": 25,
+        "earnedScore": 15,
+        "difficulty": "MEDIUM_HARD",
+        "difficultyCoefficient": 40,
+        "knowledgeTags": [
+          "函数｜导数及其应用｜导数与函数｜导数与函数的极值"
+        ]
+      },
+      {
+        "questionId": "m_7",
+        "displayNo": "7",
+        "sectionLabel": "解答题",
+        "fullScore": 20,
+        "earnedScore": 14,
+        "difficulty": "MEDIUM_HARD",
+        "difficultyCoefficient": 34,
+        "knowledgeTags": [
+          "排组概率｜统计｜统计初步｜分层抽样的总体方差公式"
+        ]
+      },
+      {
+        "questionId": "m_8",
+        "displayNo": "8",
+        "sectionLabel": "解答题",
+        "fullScore": 20,
+        "earnedScore": 6,
+        "difficulty": "HARD",
+        "difficultyCoefficient": 18,
+        "knowledgeTags": [
+          "函数｜函数的概念、性质及应用｜任意存在性问题｜单变量不等式能成立问题"
+        ]
+      }
+    ]
+  },
+  "case_2_december_physics_subquestions_admitted": {
+    "event": "EVALUATION_WORK_ORDER_COMPLETED",
+    "workOrderId": "DEMO-workOrderId-6a67b448",
+    "answerCardNo": "DEMO-answerCardNo-ae021099",
+    "productLineId": "350848578677248000",
+    "productLineName": "高中私塾",
+    "evaluationType": "STAGE",
+    "gradeId": "910000000000000002",
+    "gradeName": "高三",
+    "subjectId": "910000000000000088",
+    "subjectName": "物理",
+    "reviewStatus": "COMPLETED",
+    "validity": "VALID",
+    "evaluationName": "高三物理高中私塾26秋12月阶段测试",
+    "paperId": "DEMO-paperId-30efe9e9",
+    "paperName": "高三物理私塾2026.12阶段考",
+    "fullScore": 100,
+    "createTime": "2026-12-14 09:00:00",
+    "reviewedAt": "2026-12-14 17:30:00",
+    "student": {
+      "studentNo": "DEMO-studentNo-f47667a0",
+      "studentName": "联调合成学生2",
+      "className": "26秋高三物理腾飞2班【徐汇校区】",
+      "classLevelName": "A+(腾飞)"
+    },
+    "questionScores": [
+      {
+        "questionId": "p_1",
+        "displayNo": "1",
+        "sectionLabel": "力学基础",
+        "fullScore": 25,
+        "earnedScore": 22,
+        "difficulty": "EASY",
+        "difficultyCoefficient": 82,
+        "knowledgeTags": [
+          "相互作用｜力的平衡｜利用平衡推论求力"
+        ]
+      },
+      {
+        "questionId": "p_2",
+        "displayNo": "2",
+        "sectionLabel": "机械波与光学",
+        "fullScore": 25,
+        "earnedScore": 15,
+        "difficulty": "MEDIUM",
+        "difficultyCoefficient": 60,
+        "knowledgeTags": [
+          "机械振动与机械波｜机械振动｜简谐运动x-t的图象及其信息读取"
+        ]
+      },
+      {
+        "questionId": "p_3",
+        "displayNo": "3",
+        "sectionLabel": "电磁综合大题",
+        "difficulty": "MEDIUM_HARD",
+        "knowledgeTags": [
+          "静电场｜带电粒子在电场中的运动｜带电粒子在匀强电场中做类抛体运动的相关计算"
+        ],
+        "subQuestions": [
+          {
+            "questionId": "p_3_1",
+            "displayNo": "3(1)",
+            "fullScore": 25,
+            "earnedScore": 20,
+            "difficulty": "MEDIUM",
+            "difficultyCoefficient": 55
+          },
+          {
+            "questionId": "p_3_2",
+            "displayNo": "3(2)",
+            "fullScore": 25,
+            "earnedScore": 12,
+            "difficulty": "HARD",
+            "difficultyCoefficient": 22
+          }
+        ]
+      }
+    ]
+  },
+  "case_3_november_old_stage_rejected": {
+    "workOrderId": "DEMO-workOrderId-fedbd3f3",
+    "productLineId": "350848578677248000",
+    "productLineName": "高中私塾",
+    "evaluationType": "STAGE",
+    "gradeId": "910000000000000002",
+    "gradeName": "高三",
+    "subjectId": "910000000000000082",
+    "subjectName": "数学",
+    "reviewStatus": "COMPLETED",
+    "validity": "VALID",
+    "paperId": "DEMO-paperId-bbd940b6",
+    "paperName": "高三数学私塾26秋阶段测试",
+    "createTime": "2026-11-05 16:00:00",
+    "reviewedAt": "2026-11-07 17:37:18",
+    "student": {
+      "studentNo": "DEMO-studentNo-e57e6e71",
+      "studentName": "联调合成学生3"
+    },
+    "questionScores": [
+      {
+        "questionId": "old_1",
+        "displayNo": "1",
+        "fullScore": 100,
+        "earnedScore": 70
+      }
+    ]
+  },
+  "case_4_placement_exam_rejected": {
+    "workOrderId": "DEMO-workOrderId-917ef702",
+    "productLineId": "350848578677248000",
+    "productLineName": "高中私塾",
+    "evaluationType": "CLASS_PLACEMENT",
+    "gradeId": "910000000000000002",
+    "gradeName": "高三",
+    "subjectName": "数学",
+    "reviewStatus": "COMPLETED",
+    "paperName": "高中私塾入学测(12月)",
+    "createTime": "2026-12-08 10:00:00",
+    "student": {
+      "studentName": "联调合成学生4"
+    },
+    "questionScores": [
+      {
+        "questionId": "pl_1",
+        "displayNo": "1",
+        "fullScore": 100,
+        "earnedScore": 80
+      }
+    ]
+  },
+  "case_5_non_sishu_or_grade2_rejected": {
+    "workOrderId": "DEMO-workOrderId-738d9aa0",
+    "productLineId": "910000000000000020",
+    "productLineName": "培优高中",
+    "evaluationType": "STAGE",
+    "gradeId": "910000000000000001",
+    "gradeName": "高二",
+    "subjectName": "数学",
+    "reviewStatus": "COMPLETED",
+    "examMonth": "2026-12",
+    "paperName": "高二数学培优2026年12月阶段考",
+    "student": {
+      "studentName": "联调合成学生5"
+    },
+    "questionScores": [
+      {
+        "questionId": "g2_1",
+        "displayNo": "1",
+        "fullScore": 100,
+        "earnedScore": 80
+      }
+    ]
+  },
+  "case_6_january_2027_stage": {
+    "workOrderId": "DEMO-workOrderId-2486dcf1",
+    "productLineId": "350848578677248000",
+    "productLineName": "高中私塾",
+    "evaluationType": "STAGE",
+    "gradeId": "910000000000000002",
+    "gradeName": "高三",
+    "subjectId": "910000000000000082",
+    "subjectName": "数学",
+    "reviewStatus": "COMPLETED",
+    "validity": "VALID",
+    "paperId": "DEMO-paperId-053ef598",
+    "paperName": "高三数学高中私塾2027年1月阶段考卷",
+    "createTime": "2027-01-10 15:00:00",
+    "student": {
+      "studentNo": "DEMO-studentNo-b01fa4b6",
+      "studentName": "联调合成学生6",
+      "classLevelName": "S(领航)"
+    },
+    "questionScores": [
+      {
+        "questionId": "j_1",
+        "displayNo": "1",
+        "sectionLabel": "综合",
+        "fullScore": 150,
+        "earnedScore": 115,
+        "difficulty": "MEDIUM",
+        "knowledgeTags": [
+          "函数｜导数及其应用｜导数与函数｜导数与函数的极值"
+        ]
+      }
+    ]
+  }
+}

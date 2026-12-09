@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>家辉高中私塾 · 高三保分测算系统</title>
+  <link rel="icon" type="image/png" href="./static/favicon.png" />
+  <script>
+    (function () {
+      try {
+        var isShare = /[?&]share=/.test(location.search) || location.hash.indexOf("#share-data=") === 0;
+        var saved = localStorage.getItem("jiahui_theme");
+        document.documentElement.setAttribute("data-theme", isShare ? "light" : (saved === "light" || saved === "dark" ? saved : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")));
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./static/styles.css" />
+  <link rel="stylesheet" href="./static/entry.css" />
+  <link rel="stylesheet" href="./static/split-questions.css" />
+  <link rel="stylesheet" href="./static/students.css" />
+  <link rel="stylesheet" href="./static/imports.css" />
+  <link rel="stylesheet" href="./static/plan.css" />
+  <link rel="stylesheet" href="./static/plan-ui.css" />
+  <link rel="stylesheet" href="./static/share-view.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div class="sidebar-backdrop" id="mobileSidebarBackdrop" onclick="closeMobileSidebar()"></div>
+
+    <!-- Left Navigation Sidebar (Desktop Rail / Mobile Slide-over Drawer) -->
+    <aside class="sidebar" id="appSidebar">
+      <div class="brand-box">
+        <div class="brand-logo-wrap">
+          <img class="brand-logo-img logo-for-light" src="./static/logo-light.png" alt="家辉高中私塾" />
+          <img class="brand-logo-img logo-for-dark" src="./static/logo-dark.png" alt="家辉高中私塾" />
+          <button class="mobile-sidebar-close" onclick="closeMobileSidebar()" aria-label="关闭菜单">✕</button>
+        </div>
+        <div class="brand-sub">高三保分测算系统</div>
+      </div>
+
+      <div class="nav-section-label">工作台导航</div>
+      <ul class="nav-list" id="mainNav" aria-label="工作台导航">
+        <li class="nav-item active" data-view="validation">
+          <span class="nav-icon">
+            <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+          </span>
+          <span>暑期回测大盘</span>
+
+        </li>
+        <li class="nav-item" data-view="workspace">
+          <span class="nav-icon">
+            <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="12" y2="11"/><line x1="8" y1="15" x2="12" y2="15"/><line x1="15" y1="11" x2="16" y2="11"/><line x1="15" y1="15" x2="16" y2="15"/></svg>
+          </span>
+          <span>保分测算与录分</span>
+          <span class="nav-pill" id="navPaperCountPill">13套卷</span>
+        </li>
+        <li class="nav-item" data-view="papers">
+          <span class="nav-icon">
+            <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+          </span>
+          <span>试卷细目与标签</span>
+        </li>
+        <li class="nav-item" data-view="rules">
+          <span class="nav-icon">
+            <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          </span>
+          <span>回收规则与导出</span>
+        </li>
+      </ul>
+
+      <label class="rail-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg><input type="search" id="paperSearch" aria-label="筛选试卷" placeholder="筛选试卷" oninput="renderSidebarPapers()" /></label>
+      <div class="sidebar-papers" id="sidebarPapers">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div class="sidebar-footer">
+        <button type="button" class="sync-status" id="cloudSyncBtn" data-cloud-status onclick="refreshSharedState()" title="刷新数据">本机数据</button>
+        <button type="button" id="offlineResetBtn" class="btn-reset-offline" onclick="resetOfflineData()" hidden>恢复内置数据</button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" aria-controls="appSidebar" aria-expanded="false" onclick="openMobileSidebar()" aria-label="打开菜单与试卷库" title="菜单与试卷库">
+            <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <button type="button" class="mobile-brand-mini" onclick="goBack()" aria-label="返回首页">
+            <img class="mobile-logo-img logo-for-light" src="./static/logo-light.png" alt="家辉高中私塾" />
+            <img class="mobile-logo-img logo-for-dark" src="./static/logo-dark.png" alt="家辉高中私塾" />
+          </button>
+          <button class="btn-back" id="globalBackBtn" onclick="goBack()" title="当前已在首页" disabled>
+            <span class="back-arrow">
+              <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+            </span>
+            <span id="globalBackLabel">返回首页</span>
+          </button>
+          <div class="topbar-title-group">
+            <h1 id="topbarTitle">暑期回测</h1>
+            <p id="topbarSubtitle"></p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <button type="button" class="sync-status desktop-sync" data-cloud-status onclick="refreshSharedState()" title="刷新数据">本机数据</button>
+          <div class="topbar-actions" id="topbarActions"></div>
+          <button class="chrome-control search-trigger" type="button" onclick="openSpotlight()" aria-label="搜索学生或试卷" title="搜索学生或试卷 (⌘K / Ctrl+K)">
+            <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+          </button>
+          <button class="chrome-control more-trigger" type="button" onclick="openActionMenu()" aria-label="导出与更多操作" title="导出与更多操作">
+            <svg class="svg-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+          </button>
+          <button class="theme-toggle" id="themeToggleBtn" onclick="toggleTheme()" title="切换浅色 / 深色模式">
+            <span id="themeToggleIcon"></span>
+            <span id="themeToggleLabel">深色</span>
+          </button>
+        </div>
+      </header>
+
+            <main class="content" id="mainContent">
+        <div style="padding:60px;text-align:center;" class="text-muted">正在加载家辉高中私塾高三保分数据…</div>
+      </main>
+    </div>
+
+    <!-- Mobile Fixed Bottom Navigation Bar -->
+    <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="底部导航">
+      <button class="mnav-btn active" data-view="validation" onclick="switchView('validation')">
+        <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+        <span>回测大盘</span>
+      </button>
+      <button class="mnav-btn" data-view="workspace" onclick="switchView('workspace')">
+        <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="12" y2="11"/><line x1="8" y1="15" x2="12" y2="15"/></svg>
+        <span>保分录分</span>
+      </button>
+      <button class="mnav-btn" data-view="papers" onclick="switchView('papers')">
+        <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+        <span>试卷细目</span>
+      </button>
+      <button class="mnav-btn" data-view="rules" onclick="switchView('rules')">
+        <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
+        <span>规则导出</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Slide-over Student Diagnosis Drawer -->
+  <div class="drawer-backdrop" id="studentDrawer" onclick="if(event.target===this) closeStudentDrawer()">
+    <div class="drawer" id="studentDrawerInner"></div>
+  </div>
+
+  <!-- Official 4-level Tag Picker Modal -->
+  <div class="modal-backdrop" id="tagModal" onclick="if(event.target===this) closeTagModal()">
+    <div class="modal-card">
+      <div class="card-header" style="margin-bottom:10px;">
+        <div>
+          <div class="card-title">选择官方四级知识点标签</div>
+          <div class="card-sub" id="tagModalSub">严格取自对应学科官方四级标签库</div>
+        </div>
+        <button class="btn btn-sm" onclick="closeTagModal()">关闭</button>
+      </div>
+      <input class="input" id="tagSearchInput" placeholder="输入关键词模糊检索（如：动量、导数、文言、电容器…）" oninput="onTagSearchInput()" />
+      <div class="tag-option-list" id="tagOptionList"></div>
+    </div>
+  </div>
+
+  <dialog class="app-sheet" id="actionSheet" aria-labelledby="sheetTitle">
+    <div class="sheet-top"><h2 id="sheetTitle"></h2><button type="button" class="sheet-done" onclick="this.closest('dialog').close()">完成</button></div>
+    <div id="sheetContent"></div>
+  </dialog>
+  <!-- Chart Hover Tooltip -->
+  <div class="chart-tooltip" id="chartTooltip"></div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="./static/api-path.js"></script>
+  <script src="./static/workbooks.js"></script>
+  <script src="./static/scoring.js"></script>
+  <script src="./static/charts.js"></script>
+  <script src="./static/management.js"></script>
+  <script src="./static/syllabus.js"></script>
+  <script src="./static/imports.js"></script>
+  <script src="./static/students.js"></script>
+  <script src="./static/entry-tools.js"></script>
+  <script src="./static/split-questions.js"></script>
+  <script src="./static/rule-presets.js"></script>
+  <script src="./static/app.js"></script>
+  <script src="./static/knowledge-diagnosis.js"></script>
+  <script src="./static/expert-copy.js"></script>
+  <script src="./static/qr.js"></script>
+  <script src="./static/pdf-export.js"></script>
+  <script src="./static/plan-print.js"></script>
+  <script src="./static/share-view.js"></script>
+  <script src="./static/plan.js"></script>
+</body>
+</html>

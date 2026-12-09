@@ -1,0 +1,34 @@
+# Include this block on the authenticated staff virtual host.
+# The platform's internal authorization adapter must validate the session and
+# return 2xx with X-Authorized-Role: admin or teacher, or return 401/403.
+location = /_baofen_staff_auth {
+    internal;
+    proxy_pass http://company-auth-service/baofen/authorize;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header X-Original-URI $request_uri;
+    proxy_set_header X-Authorized-Role "";
+    proxy_set_header X-JHSS-Staff-Role "";
+    proxy_set_header X-JHSS-Staff-Key "";
+}
+
+location = /baofen {
+    return 308 /baofen/;
+}
+
+location /baofen/ {
+    auth_request /_baofen_staff_auth;
+    auth_request_set $baofen_role $upstream_http_x_authorized_role;
+    proxy_pass http://127.0.0.1:8765/;
+    proxy_set_header Host $host;
+    proxy_set_header X-JHSS-Staff-Key "__JHSS_STAFF_PROXY_SECRET__";
+    proxy_set_header X-JHSS-Staff-Role $baofen_role;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Content-Security-Policy "frame-ancestors 'self'" always;
+    add_header Referrer-Policy no-referrer always;
+    client_max_body_size 10m;
+}
+
+# On the separate parent virtual host, forward GET/HEAD only for /share.html,
+# /api/share-plan and /static/ assets required by share.html. Do not forward
+# the teacher workspace or attach staff headers on the parent virtual host.

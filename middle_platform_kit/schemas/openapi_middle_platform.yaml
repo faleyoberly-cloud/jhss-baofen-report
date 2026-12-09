@@ -1,0 +1,171 @@
+openapi: 3.1.0
+info:
+  title: 家辉保分报告中台接口
+  version: 3.7.1
+servers:
+  - url: /baofen
+    description: 中台已认证的反向代理挂载
+components:
+  securitySchemes:
+    WebhookSignature:
+      type: apiKey
+      in: header
+      name: X-JHSS-Signature
+      description: 对 Unix 时间戳、点号与 HTTP 原始 UTF-8 请求体做 HMAC-SHA256，提交十六进制签名
+    WebhookTimestamp:
+      type: apiKey
+      in: header
+      name: X-JHSS-Timestamp
+    MachineBearer:
+      type: http
+      scheme: bearer
+      description: 显式配置机器令牌后可使用，Bearer 请求省略签名头
+    StaffGateway:
+      type: apiKey
+      in: header
+      name: X-JHSS-Staff-Key
+      description: 由已验证中台会话的网关注入。管理员配置还须网关注入 X-JHSS-Staff-Role 为 admin
+  schemas:
+    ExactId:
+      type: string
+      minLength: 1
+      maxLength: 128
+      description: 非空精确 ID。发送端须使用字符串保存雪花 ID
+    Month:
+      type: string
+      pattern: '^20[0-9]{2}-(0[1-9]|1[0-2])$'
+      examples: ['2026-12']
+    Item:
+      type: object
+      properties:
+        questionId: {$ref: '#/components/schemas/ExactId'}
+        displayNo: {type: string}
+        fullScore: {type: number, exclusiveMinimum: 0}
+        earnedScore: {type: number}
+        sectionLabel: {type: string}
+        difficulty: {}
+        difficultyCoefficient: {type: number}
+        knowledgeTags: {type: array, items: {type: string}}
+        stem: {type: string}
+        answer: {type: string}
+        subQuestions:
+          type: array
+          items: {$ref: '#/components/schemas/Item'}
+    WorkOrder:
+      type: object
+      required: [workOrderId, evaluationType, gradeId, reviewStatus, student, questionScores]
+      anyOf:
+        - required: [productLineId]
+        - required: [productLineIds]
+      properties:
+        workOrderId: {$ref: '#/components/schemas/ExactId'}
+        productLineId: {type: string, const: '350848578677248000'}
+        productLineIds:
+          type: array
+          items: {$ref: '#/components/schemas/ExactId'}
+          contains: {const: '350848578677248000'}
+        gradeId: {type: string, const: '910000000000000002'}
+        evaluationType: {type: string, const: STAGE}
+        reviewStatus: {type: string, const: COMPLETED}
+        validity: {type: string}
+        subjectId: {$ref: '#/components/schemas/ExactId'}
+        subjectName: {type: string, enum: [语文, 数学, 英语, 物理, 化学]}
+        paperId: {$ref: '#/components/schemas/ExactId'}
+        evaluationExamId: {$ref: '#/components/schemas/ExactId'}
+        paperName: {type: string}
+        examMonth: {$ref: '#/components/schemas/Month'}
+        examTime: {type: string}
+        createTime: {type: string}
+        reviewedAt:
+          type: string
+          description: 每次争议改分提供真实、递增的提交时间；优先使用带时区的 ISO 8601
+          examples: ['2026-12-21T10:00:00+08:00']
+        student:
+          type: object
+          required: [studentName]
+          properties:
+            studentName: {type: string}
+            studentNo: {$ref: '#/components/schemas/ExactId'}
+            className: {type: string}
+            classLevelName: {type: string}
+            campusName: {type: string}
+        questionScores:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/Item'}
+    Batch:
+      type: object
+      required: [records]
+      properties:
+        records:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: {$ref: '#/components/schemas/WorkOrder'}
+    Config:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        allowed_months: {type: array, items: {$ref: '#/components/schemas/Month'}}
+        auto_create_paper: {type: boolean}
+        paper_id_map: {type: object, additionalProperties: {type: string}}
+paths:
+  /api/middle-platform/work-order-graded:
+    post:
+      summary: 接收完整批改快照。EdgeOne 使用 POST /api/middle-platform-sync
+      security: [{WebhookSignature: [], WebhookTimestamp: []}, {MachineBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorkOrder'}
+      responses:
+        '200': {description: 已入库、已更新、幂等重复或不符合准入}
+        '400': {description: 工单或计分项格式错误}
+        '401': {description: 请求凭据缺失、签名错误或时间窗过期}
+        '503': {description: 服务尚未配置机器凭据}
+        '409': {description: 同修订内容冲突或写入版本竞争}
+  /api/middle-platform/work-orders/batch:
+    post:
+      summary: 批量推送。EdgeOne 使用 POST /api/middle-platform-sync?op=batch
+      security: [{WebhookSignature: [], WebhookTimestamp: []}, {MachineBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Batch'}
+      responses:
+        '200': {description: 汇总及逐条结果}
+        '400': {description: 批量结构无效}
+        '401': {description: 机器鉴权失败}
+  /api/middle-platform/config:
+    get:
+      summary: 查白名单与近期入库结果。EdgeOne 使用 GET /api/middle-platform-sync?op=config
+      security: [{StaffGateway: []}]
+      responses:
+        '200': {description: 当前配置}
+        '403': {description: 网关授权不足}
+    put:
+      summary: 管理员调整白名单。EdgeOne 使用 PUT /api/middle-platform-sync?op=config
+      security: [{StaffGateway: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Config'}
+      responses:
+        '200': {description: 已保存}
+        '403': {description: 管理员权限不足}
+        '409': {description: 配置版本已变更}
+  /api/middle-platform/lookup:
+    get:
+      summary: 根据工单定位报告。EdgeOne 使用 GET /api/middle-platform-sync?op=lookup
+      security: [{StaffGateway: []}]
+      parameters:
+        - name: workOrderId
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/ExactId'}
+      responses:
+        '200': {description: found 标记与已入库报告定位}
+        '403': {description: 网关授权不足}

@@ -1,0 +1,34 @@
+#planStudio{width:min(1150px,96vw);height:min(900px,94dvh);max-width:100%;max-height:100dvh;margin:auto;padding:0;border:1px solid var(--border);border-radius:20px;background:var(--bg);color:var(--text-main);box-shadow:0 30px 100px #13092254}
+#planStudio[open]{display:flex;flex-direction:column}#planStudio::backdrop{background:rgba(20,12,34,0.52)}
+.studio-head,.studio-actions{padding:12px 20px;display:flex;align-items:center;gap:9px}.studio-head{justify-content:space-between;border-bottom:1px solid var(--border)}.studio-head h2{font-size:21px;letter-spacing:-.03em;margin:0}.studio-head small{font-size:11px;color:var(--text-sub)}
+.studio-main{min-height:0;flex:1;display:grid;grid-template-columns:minmax(240px,30%) 1fr}.studio-controls{overflow:auto;padding:15px;scrollbar-width:thin}.studio-proof{min-width:0;background:#e9e7ec}.studio-proof iframe{border:none;width:100%;height:100%;display:block}
+.studio-controls fieldset,.studio-banner{border:1px solid var(--border);border-radius:12px;margin:0 0 12px;padding:10px 12px 12px;min-width:0}.studio-controls fieldset>small{color:var(--text-sub)}.studio-controls legend{font-weight:650;font-size:14px;padding:0 4px}.studio-controls legend label,.studio-roster label{display:flex;align-items:center;gap:5px;color:var(--text-main)}.studio-controls label{color:var(--text-sub);font-size:12px;display:block;margin:3px 0}.studio-controls :is(input:not([type=checkbox]),select,textarea){box-sizing:border-box;display:block;width:100%;min-width:0;padding:7px;border:1px solid var(--border);border-radius:7px;background:var(--input-bg);color:var(--text-main);font:inherit;margin:3px 0 7px}.studio-controls textarea{resize:vertical;min-height:45px}.studio-controls input[type=checkbox]{accent-color:var(--brand);vertical-align:middle}
+.studio-banner{border-color:#b79a62;background:linear-gradient(135deg,#ba995e17,transparent)}.studio-banner b{font-size:16px}.studio-banner p{margin:4px 0 0;color:var(--text-sub);font-size:12px;line-height:1.6}
+.studio-inline,.studio-pair{display:flex;gap:7px}.studio-inline{flex-wrap:wrap;margin-top:6px}.studio-inline button{border:0;color:var(--brand);background:var(--brand-soft);padding:5px 9px;border-radius:6px;cursor:pointer}.studio-pair>label{flex:1;min-width:0}.studio-roster{max-height:130px;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:10px 0}
+.studio-actions{border-top:1px solid var(--border);flex-wrap:wrap}.studio-actions [role=status]{flex:1;font-size:12px;color:var(--text-sub)}.studio-print-frame{position:fixed;left:-4000px;top:0;width:210mm;height:297mm;border:0}
+.directory-tools .directory-plan,.diagnosis-tools .diagnosis-plan{background:var(--brand);color:white;font-weight:650;border:0;border-radius:9px;padding:7px 11px;cursor:pointer}[data-theme=dark] :is(.directory-tools .directory-plan,.diagnosis-tools .diagnosis-plan){color:#211332}
+.diagnosis-menu small,.studio-menu-label{display:block;color:var(--text-sub);font-size:11px;padding:5px 10px;font-weight:600}.studio-mobile-tabs{display:none}
+@media(max-width:700px){#planStudio{width:100%;height:100dvh;max-width:none;border:0;border-radius:0}.studio-head,.studio-actions{padding:9px 12px}.studio-mobile-tabs{display:flex;gap:5px;margin-left:auto}.studio-mobile-tabs button{border:0;background:var(--brand-soft);color:var(--brand);padding:7px 10px;border-radius:8px}.studio-mobile-tabs button[aria-pressed=true]{background:var(--brand);color:white}.studio-main{display:flex;flex-direction:column}.studio-controls,.studio-proof{flex:1;min-height:0}#planStudio[data-pane=config] .studio-proof,#planStudio[data-pane=preview] .studio-controls{display:none}.studio-actions [role=status]{flex-basis:100%}.studio-actions .btn{flex:1;font-size:13px}.diagnosis-tools>span{display:none}.diagnosis-tools{gap:4px;flex-wrap:wrap}.diagnosis-tools :is(button,summary){font-size:12px}.directory-tools{flex-wrap:wrap}}
+
+
+/* V3.0 PlanStudio Edition Switcher, Target Override & Share Button */
+.studio-edition-switch{display:inline-flex;padding:3px;gap:3px;border-radius:10px;background:var(--surface-soft);border:1px solid var(--border);margin-left:auto}
+.studio-edition-switch button{border:0;background:transparent;color:var(--text-sub);font:inherit;font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.studio-edition-switch button[aria-pressed=true]{background:var(--brand);color:#fff}
+.studio-target-box{margin:6px 0 9px;padding:9px 10px;border-radius:9px;background:var(--surface-soft);border:1px solid var(--border)}
+.studio-target-ai{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;margin-bottom:6px;color:var(--text-sub)}
+.studio-target-ai b{color:var(--brand);font-size:13px}
+.studio-override-tag{font-style:normal;font-size:11px;font-weight:650;padding:2px 7px;border-radius:999px;background:#e6f6ee;color:#116641}
+.studio-target-row{display:flex;align-items:flex-end;gap:6px}
+.studio-target-row input,.studio-target-row select{margin-bottom:0 !important}
+.studio-confirm-btn{height:33px;white-space:nowrap}
+.btn-share-link{background:linear-gradient(135deg,#b5893d,#8e6320);color:#fff !important;border:0 !important;font-weight:650}
+.btn-share-link:hover{filter:brightness(1.06)}
+.btn-teacher-pdf{background:#2d4059;color:#fff !important;border:0 !important;font-weight:650}
+.btn-teacher-pdf:hover{background:#223146}
+.override-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px;border-radius:10px;background:var(--surface-soft);margin-top:10px;text-align:center}
+.override-summary span{display:block;font-size:11px;color:var(--text-sub)}
+.override-summary b{font-size:15px}
+.leader-check-row{display:flex !important;align-items:center;gap:8px;padding:10px 12px;border-radius:9px;background:#fdf6e7;border:1px solid #e1c484;color:#63410b !important;font-size:13px !important;cursor:pointer}
+.leader-check-row input{width:16px !important;height:16px;margin:0 !important;accent-color:var(--brand)}
+@media(max-width:700px){.studio-edition-switch{order:3;width:100%;margin-left:0}.studio-edition-switch button{flex:1;font-size:12px}.studio-head{flex-wrap:wrap}.studio-actions .btn{flex:1 1 45%}}
