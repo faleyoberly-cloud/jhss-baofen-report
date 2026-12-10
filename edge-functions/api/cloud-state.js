@@ -126,10 +126,10 @@ const EDGE_RULE_PRESETS = {
       "full_mark": 150,
       "has_grade": false,
       "bands": [
-        {"label":"≤65（极低基础）","max":65,"rates":{"①":0.15,"②":0.05,"③":0.0,"④":0.0}},
-        {"label":"65<分数≤84（薄弱）","max":84,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0.0}},
-        {"label":"84<分数≤105（夯实）","max":105,"rates":{"①":0.45,"②":0.3,"③":0.05,"④":0.0}},
-        {"label":"105<分数≤125（提分）","max":125,"rates":{"①":0.45,"②":0.3,"③":0.1,"④":0.0}},
+        {"label":"≤65（极低基础）","max":65,"rates":{"①":0.15,"②":0.05,"③":0,"④":0}},
+        {"label":"65<分数≤84（薄弱）","max":84,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0}},
+        {"label":"84<分数≤105（夯实）","max":105,"rates":{"①":0.38,"②":0.2,"③":0.05,"④":0}},
+        {"label":"105<分数≤125（提分）","max":125,"rates":{"①":0.4,"②":0.25,"③":0.1,"④":0}},
         {"label":">125（冲刺拔尖）","max":null,"rates":{"①":0.5,"②":0.3,"③":0.15,"④":0.05}}
       ],
       "min_guarantee_score": 84
@@ -149,13 +149,13 @@ const EDGE_RULE_PRESETS = {
     "物理": {
       "full_mark": 100,
       "has_grade": true,
-      "grades": [{"min":90,"grade":"A"},{"min":85,"grade":"B+"},{"min":78,"grade":"B"},{"min":65,"grade":"B-"},{"min":null,"grade":"不保分"}],
+      "grades": [{"min":90,"grade":"A"},{"min":85,"grade":"B+"},{"min":78,"grade":"B"},{"min":73,"grade":"B-"},{"min":null,"grade":"不保分"}],
       "bands": [
-        {"label":"≤38（极低基础）","max":38,"rates":{"①":0.15,"②":0.05,"③":0.0,"④":0.0}},
-        {"label":"38<分数≤50（薄弱）","max":50,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0.0}},
-        {"label":"50<分数≤68（夯实）","max":68,"rates":{"①":0.5,"②":0.35,"③":0.2,"④":0.05}},
-        {"label":"68<分数≤82（提分）","max":82,"rates":{"①":0.5,"②":0.35,"③":0.2,"④":0.1}},
-        {"label":">82（冲A拔尖）","max":null,"rates":{"①":0.55,"②":0.35,"③":0.25,"④":0.15}}
+        {"label":"≤38（极低基础）","max":38,"rates":{"①":0.15,"②":0.05,"③":0,"④":0}},
+        {"label":"38<分数≤50（薄弱）","max":50,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0}},
+        {"label":"50<分数≤68（夯实）","max":68,"rates":{"①":0.4,"②":0.3,"③":0.2,"④":0.05}},
+        {"label":"68<分数≤82（提分）","max":82,"rates":{"①":0.45,"②":0.35,"③":0.2,"④":0.1}},
+        {"label":">82（冲A拔尖）","max":null,"rates":{"①":0.5,"②":0.3,"③":0.25,"④":0.15}}
       ]
     },
     "化学": {
@@ -242,12 +242,33 @@ const BaofenStateModel = (() => {
     if (!value) throw Object.assign(new Error(message), { status });
   }
   const presets = typeof window !== "undefined" && window.__OFFLINE_DB__ ? window.__OFFLINE_DB__ : EDGE_RULE_PRESETS;
+  // The previous recommended bands are stored separately from the selectable 2025 exam rules.
+  const previousRecommended = {
+    "数学": {"full_mark":150,"has_grade":false,"bands":[{"label":"≤65（极低基础）","max":65,"rates":{"①":0.15,"②":0.05,"③":0.0,"④":0.0}},{"label":"65<分数≤84（薄弱）","max":84,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0.0}},{"label":"84<分数≤105（夯实）","max":105,"rates":{"①":0.45,"②":0.3,"③":0.05,"④":0.0}},{"label":"105<分数≤125（提分）","max":125,"rates":{"①":0.45,"②":0.3,"③":0.1,"④":0.0}},{"label":">125（冲刺拔尖）","max":null,"rates":{"①":0.5,"②":0.3,"③":0.15,"④":0.05}}],"min_guarantee_score":84},
+    "物理": {"full_mark":100,"has_grade":true,"grades":[{"min":90,"grade":"A"},{"min":85,"grade":"B+"},{"min":78,"grade":"B"},{"min":65,"grade":"B-"},{"min":null,"grade":"不保分"}],"bands":[{"label":"≤38（极低基础）","max":38,"rates":{"①":0.15,"②":0.05,"③":0.0,"④":0.0}},{"label":"38<分数≤50（薄弱）","max":50,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0.0}},{"label":"50<分数≤68（夯实）","max":68,"rates":{"①":0.5,"②":0.35,"③":0.2,"④":0.05}},{"label":"68<分数≤82（提分）","max":82,"rates":{"①":0.5,"②":0.35,"③":0.2,"④":0.1}},{"label":">82（冲A拔尖）","max":null,"rates":{"①":0.55,"②":0.35,"③":0.25,"④":0.15}}]}
+  };
+  const rulesCalibrationVersion = 2;
+  function sameRuleValue(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+    return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => Object.hasOwn(b,k) && sameRuleValue(a[k],b[k]));
+  }
   function migrateRules(db) {
-    if (db.rules_calibration_version === 1) return false;
-    if (JSON.stringify(db.rules) === JSON.stringify(presets.ermo_reference_rules)) {
-      db.rules = JSON.parse(JSON.stringify(presets.default_rules));
+    if (db.rules_calibration_version === rulesCalibrationVersion) return false;
+    if (db.rules_calibration_version == null && sameRuleValue(db.rules, presets.ermo_reference_rules)) {
+      db.rules = structuredClone(presets.default_rules);
+    } else {
+      const changes = {};
+      for (const [subject, previous] of Object.entries(previousRecommended)) {
+        const current = db.rules?.[subject];
+        if (!current || !sameRuleValue(current.bands, previous.bands)) continue;
+        const next = presets.default_rules[subject];
+        changes[subject] = {...current, bands: structuredClone(next.bands)};
+        if (subject === "物理" && sameRuleValue(current.grades, previous.grades)) changes[subject].grades = structuredClone(next.grades);
+      }
+      if (Object.keys(changes).length) db.rules = {...db.rules, ...changes};
     }
-    db.rules_calibration_version = 1;
+    db.rules_calibration_version = rulesCalibrationVersion;
     return true;
   }
   function validateRules(rules) {
@@ -529,8 +550,8 @@ const BaofenStateModel = (() => {
     }
     check([...official].every(id => ids.has(id)), "备份必须包含全部 13 套内置卷");
     check(Object.keys(db.students).every(id => ids.has(id)), "备份含有无法对应试卷的学生名单");
-    if ("rules_calibration_version" in db) check(db.rules_calibration_version === 1, "不支持的系数迁移标记");
-    return {papers: db.papers, students: db.students, rules: db.rules, ...("mp_config" in db?{mp_config:patchConfig(defaultMpConfig(),db.mp_config)}:{}), ...(db.rules_calibration_version === 1 ? {rules_calibration_version:1} : {}), ...(db.syllabuses === undefined ? {} : {syllabuses:validateSyllabuses(db.syllabuses)})};
+    if ("rules_calibration_version" in db) check([1, rulesCalibrationVersion].includes(db.rules_calibration_version), "不支持的系数迁移标记");
+    return {papers: db.papers, students: db.students, rules: db.rules, ...("mp_config" in db?{mp_config:patchConfig(defaultMpConfig(),db.mp_config)}:{}), ...("rules_calibration_version" in db ? {rules_calibration_version:db.rules_calibration_version} : {}), ...(db.syllabuses === undefined ? {} : {syllabuses:validateSyllabuses(db.syllabuses)})};
   }
   const hex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
   async function derive(passcode, salt) {
@@ -616,7 +637,7 @@ function patchConfig(current,patch) {
     }
     if (action === "update_rules") {
       validateRuleChange(body.rules);
-      return {action, rules: body.rules, rules_calibration_version:1};
+      return {action, rules: body.rules, rules_calibration_version:rulesCalibrationVersion};
     }
     if (action === "add_paper") {
       validatePaper(body.paper);
@@ -705,11 +726,11 @@ function patchConfig(current,patch) {
       }
       case "calibrate_rules":
         if (e.rules) db.rules = e.rules;
-        db.rules_calibration_version = 1;
+        db.rules_calibration_version = e.rules_calibration_version ?? 1;
         break;
       case "update_rules":
         db.rules = e.rules;
-        if (e.rules_calibration_version === 1) db.rules_calibration_version = 1;
+        if (e.rules_calibration_version != null) db.rules_calibration_version = e.rules_calibration_version;
         break;
       case "replace_all": Object.assign(db, e.db); break;
       case "add_paper": db.papers.push(e.paper); db.students[e.paper.id] = []; break;
@@ -771,7 +792,7 @@ function patchConfig(current,patch) {
       updated_at: null,
     };
   }
-  return {check, official, defaultMpConfig, migrateRules, validateRules, validateRuleChange, alignQuestions, cleanStudent, migrateEnglish, syllabusKey, mergeSyllabuses, validateData, authorize, prepare, apply};
+  return {check, official, defaultMpConfig, rulesCalibrationVersion, migrateRules, validateRules, validateRuleChange, alignQuestions, cleanStudent, migrateEnglish, syllabusKey, mergeSyllabuses, validateData, authorize, prepare, apply};
 })();
 // END SHARED STATE MODEL
 
@@ -866,10 +887,10 @@ async function processRequest(store, method, body, context, sinceVersion = 0) {
   }
   for (let retry = 0; retry < 18; retry++) {
     let event;
-    if (db.rules_calibration_version !== 1) {
-      const migrated = {rules: db.rules};
+    if (db.rules_calibration_version !== BaofenStateModel.rulesCalibrationVersion) {
+      const migrated = {rules: db.rules, rules_calibration_version:db.rules_calibration_version};
       BaofenStateModel.migrateRules(migrated);
-      event = {action:"calibrate_rules", ...(migrated.rules === db.rules ? {} : {rules:migrated.rules})};
+      event = {action:"calibrate_rules", rules_calibration_version:migrated.rules_calibration_version, ...(migrated.rules === db.rules ? {} : {rules:migrated.rules})};
     } else if (method === "GET") {
       if (sinceVersion > 0 && db.version === sinceVersion) {
         return {ok: true, cloud: true, initialized: true, unchanged: true, version: db.version, updated_at: db.updated_at || null};

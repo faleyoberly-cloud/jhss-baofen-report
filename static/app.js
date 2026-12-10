@@ -542,7 +542,7 @@ function renderValidationView() {
       <section class="card"><div class="chart-heading"><div><h3>${matched?"AI保分与实际保分":"试卷得分与AI保分"}</h3>
       <p>${esc(v.subject)} · ${matched?`${cs.matched_count} 位有实际目标的学生`:`${v.student_count} 位学生`} ${activeSandbox?" · 沙盒试算":""}</p></div>
       <button class="subtle-button" onclick="toggleSandbox()">${ico("sliders",14)}${STATE.sandboxOpen?"收起沙盒":"调参"}</button></div>
-      <div class="chart-box">${matched?renderContractScatterSVG(v.results,v.final_full_mark||v.full_mark,v.subject):renderScoreGainScatterSVG(v.results,v.full_mark,v.subject)}</div></section>
+      <div class="chart-box">${matched?renderContractScatterSVG(v.results,v.final_full_mark||v.full_mark,v.subject):renderScoreGainScatterSVG(v.results,v.full_mark,v.subject,activeSandbox && STATE.sandboxRules ? STATE.sandboxRules : STATE.rules)}</div></section>
       <section class="card"><div class="chart-heading"><div><h3>${matched?"AI保分偏高 / 偏低":"保分分布"}</h3><p>${matched?"按与实际目标的分差统计人数":`卷面满分 ${v.full_mark} 分`}</p></div>${matched?"":`<button class="subtle-button" onclick="jumpToImportContract(STATE.selectedValPaperId)">导入实际保分</button>`}</div>${distribution}</section>
     </div>
     <section class="autumn-shortcuts"><button class="autumn-title" onclick="openAutumnPicker()">${ico("file",17)} <span>12月秋季保分卷</span> <small>${autumn.length} 套可录分 ›</small></button>
@@ -609,7 +609,7 @@ function renderSandboxPanel(subject, paperId) {
                 (c) => `
               <div class="sandbox-rate-row">
                 <span class="tier-badge ${tierClass(c)}">${c}档比例</span>
-                <input type="number" step="0.05" min="0" max="1" value="${b.rates[c]}" onchange="updateSandboxRate('${subject}',${bi},'${c}',this.value)" />
+                <input type="number" step="0.01" min="0" max="1" value="${b.rates[c]}" onchange="updateSandboxRate('${subject}',${bi},'${c}',this.value)" />
               </div>`
               )
               .join("")}
@@ -1591,7 +1591,7 @@ function renderRulesView() {
                       .map(
                         (c) => `
                       <td>
-                        <input type="number" step="0.05" min="0" max="1" class="input num" style="width:74px;padding:4px 6px;text-align:center;font-weight:700;" value="${b.rates[c]}" data-rate-subject="${s}" data-band="${bi}" data-tier="${c}" ${locked ? "disabled" : ""} oninput="markRulesDirty('${s}')" required />
+                        <input type="number" step="0.01" min="0" max="1" class="input num" style="width:74px;padding:4px 6px;text-align:center;font-weight:700;" value="${b.rates[c]}" data-rate-subject="${s}" data-band="${bi}" data-tier="${c}" ${locked ? "disabled" : ""} oninput="markRulesDirty('${s}')" required />
                       </td>`
                       )
                       .join("")}
@@ -1610,10 +1610,8 @@ function renderRulesView() {
             <b>物理 / 化学保分等第分数线（可自由调整，点上方「确定并保存更改」生效）</b>
           </div>
           ${["物理", "化学"].map((subj) => {
-            const gs = STATE.rules[subj]?.grades || [
-              { min: 90, grade: "A" }, { min: 85, grade: "B+" }, { min: 78, grade: "B" }, { min: 65, grade: "B-" }, { min: null, grade: "不保分" },
-            ];
-            const bm = gs[3]?.min ?? 65;
+            const gs = STATE.rules[subj]?.grades || STATE.bootstrap.default_rules[subj].grades;
+            const bm = gs.find(g => g.grade === "B-").min;
             return `<div class="grade-line-row" data-grade-subject="${subj}">
               <strong class="grade-line-subj">${subj}</strong>
               ${["A", "B+", "B", "B-"].map((g, gi) => `
@@ -1636,7 +1634,7 @@ function renderRulesView() {
       </div>
     </div>
 
-    <section class="card rule-calibration-note"><h2>校准说明</h2><p>语文默认沿用原四档，支持教研按需微调。数学和英语依据暑期签约实测与上海春秋考难度梯度校准（英语同步适配 76 小题精细结构）。物理和化学结合内部测试卷较上海等级考偏难 8~10 分的题目实测数据及保 A 风控线校准，全科采用单调不降回收率，彻底消除高分跨档倒挂。</p><p>暑期、12 月、寒春及后续新增试卷均可分学科独立选用推荐系数、二模系数或自定义系数；开启「组长锁定」后，修改须输入组长口令 <code>jhss</code> 解锁。</p></section>
+    <section class="card rule-calibration-note"><h2>校准说明</h2><p>语文默认沿用原四档，支持教研按需微调。数学和英语依据暑期签约实测与上海春秋考难度梯度校准（英语同步适配 76 小题精细结构）。物理和化学结合内部测试卷较上海等级考偏难 8~10 分的题目实测数据及保 A 风控线校准，物理推荐 B- 线为 73 分，化学为 65 分。</p><p>暑期、12 月、寒春及后续新增试卷均可分学科独立选用推荐系数、二模系数或自定义系数；开启「组长锁定」后，修改须输入组长口令 <code>jhss</code> 解锁。</p></section>
     ${Management.panel()}
     ${PaperImports.syllabusPanel()}
     <div class="card">

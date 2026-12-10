@@ -38,6 +38,8 @@ from pydantic import BaseModel
 from engine import (
     DEFAULT_RULES,
     ERMO_REFERENCE_RULES,
+    RULES_CALIBRATION_VERSION,
+    migrate_calibrated_rules,
     DIFFICULTY_LEVELS,
     calculate_student,
     question_score,
@@ -88,23 +90,10 @@ def _read_json(name: str):
         return json.load(f)
 
 
-def _same_rule_value(left, right, ordered=False):
-    if type(left) is dict and type(right) is dict:
-        same_keys = list(left) == list(right) if ordered else left.keys() == right.keys()
-        return same_keys and all(_same_rule_value(left[k], right[k], ordered) for k in left)
-    if type(left) is list and type(right) is list:
-        return len(left) == len(right) and all(_same_rule_value(a, b, ordered) for a, b in zip(left, right))
-    if type(left) in (int, float) and type(right) in (int, float):
-        return left == right
-    return type(left) is type(right) and left == right
-
-
 def _calibrate_once(state):
-    if state.get("rules_calibration_version") == 1:
-        return
-    if _same_rule_value(state["rules"], ERMO_REFERENCE_RULES, ordered=True):
-        state["rules"] = copy.deepcopy(DEFAULT_RULES)
-    state["rules_calibration_version"] = 1
+    version = state.get("rules_calibration_version")
+    state["rules"] = migrate_calibrated_rules(state["rules"], version)
+    state["rules_calibration_version"] = RULES_CALIBRATION_VERSION
 
 
 def _initial_state():
@@ -135,11 +124,11 @@ def _open_snapshot(write):
         table = db.execute("SELECT name FROM sqlite_master WHERE name='workspace'").fetchone()
         row = table and db.execute("SELECT payload FROM workspace WHERE id=1").fetchone()
         state = json.loads(row[0]) if row else _initial_state()
-        if state.get("rules_calibration_version") != 1:
+        if state.get("rules_calibration_version") != RULES_CALIBRATION_VERSION:
             if not write:
                 db.execute("BEGIN IMMEDIATE")
                 state = json.loads(db.execute("SELECT payload FROM workspace WHERE id=1").fetchone()[0])
-            if state.get("rules_calibration_version") != 1:
+            if state.get("rules_calibration_version") != RULES_CALIBRATION_VERSION:
                 _calibrate_once(state)
                 state["version"] = state.get("version", 1) + 1
                 db.execute("UPDATE workspace SET payload=? WHERE id=1", (json.dumps(state, ensure_ascii=False, allow_nan=False),))
@@ -424,8 +413,8 @@ def _validate_backup(backup):
     _require(_OFFICIAL <= ids and set(db["students"]) == ids, "备份必须包含全部内置卷并正确对应学生名单")
     data = {k: db[k] for k in ("papers", "rules", "students")}
     if "rules_calibration_version" in db:
-        _require(type(db["rules_calibration_version"]) is int and db["rules_calibration_version"] == 1, "不支持的系数迁移标记")
-        data["rules_calibration_version"] = 1
+        _require(type(db["rules_calibration_version"]) is int and db["rules_calibration_version"] in (1, RULES_CALIBRATION_VERSION), "不支持的系数迁移标记")
+        data["rules_calibration_version"] = db["rules_calibration_version"]
     _calibrate_once(data)
     if "syllabuses" in db:
         data["syllabuses"] = _validate_syllabuses(db["syllabuses"])

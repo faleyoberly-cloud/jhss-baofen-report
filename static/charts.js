@@ -221,7 +221,7 @@ function renderErrorHistSVG(results) {
 /**
  * 3. 试卷得分 → AI保分目标 提分分布散点图（物理/化学暂未录入实际保分时展示）
  */
-function renderScoreGainScatterSVG(results, fullMark, subject) {
+function renderScoreGainScatterSVG(results, fullMark, subject, rules) {
   if (!results.length) {
     return `<div style="padding:48px;text-align:center;" class="text-muted">当前试卷暂无学生成绩，可手动录分或上传 Excel</div>`;
   }
@@ -247,17 +247,13 @@ function renderScoreGainScatterSVG(results, fullMark, subject) {
 
   let gradeLines = "";
   if (subject === "物理" || subject === "化学") {
-    const gs = [
-      { v: 90, lbl: "A (90)", col: "var(--gA-fg)" },
-      { v: 85, lbl: "B+ (85)", col: "var(--gBp-fg)" },
-      { v: 78, lbl: "B (78)", col: "var(--gB-fg)" },
-      { v: 65, lbl: "B- (65)", col: "var(--gBm-fg)" },
-    ];
-    gs.forEach((g) => {
-      const y = sy(g.v);
-      gradeLines += `<line x1="${ml}" y1="${y}" x2="${W - mr}" y2="${y}" stroke="${g.col}" stroke-opacity="0.4" stroke-dasharray="4,3" />`;
-      gradeLines += `<text x="${W - mr - 4}" y="${y - 3}" text-anchor="end" font-size="10" font-weight="700" fill="${g.col}">${g.lbl}</text>`;
-    });
+    const colors = {A:"var(--gA-fg)","B+":"var(--gBp-fg)",B:"var(--gB-fg)","B-":"var(--gBm-fg)"};
+    for (const g of rules?.[subject]?.grades || []) {
+      if (!Object.hasOwn(colors,g.grade) || !Number.isFinite(g.min)) continue;
+      const y = sy(g.min);
+      gradeLines += `<line x1="${ml}" y1="${y}" x2="${W - mr}" y2="${y}" stroke="${colors[g.grade]}" stroke-opacity="0.4" stroke-dasharray="4,3" />`;
+      gradeLines += `<text x="${W - mr - 4}" y="${y - 3}" text-anchor="end" font-size="10" font-weight="700" fill="${colors[g.grade]}">${g.grade} (${g.min})</text>`;
+    }
   }
 
   const gradeColors = {

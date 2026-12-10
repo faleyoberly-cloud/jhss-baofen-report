@@ -233,7 +233,7 @@ const PlanPrint = (() => {
           </div>
         </header>
         <div class="bp-metrics bp-two">
-          ${mini("本次测评卷面", `${n(c.current_total)} 分`, `试卷满分 ${paper.full_mark} 分`)}
+          ${mini(settings.scoreLabel || "本次测评卷面", `${n(c.current_total)} 分`, `试卷满分 ${paper.full_mark} 分`)}
           ${mini(target.eligible ? "推荐保分目标" : "现阶段建议", target.displayMain, targetSub, true)}
         </div>
         ${!target.eligible ? '<aside class="bp-risk bp-duplex-risk"><b>温馨建议</b>　当前阶段建议先夯实核心基础专题，完成阶段复测后再正式敲定保分签约目标。</aside>' : ""}
@@ -360,7 +360,7 @@ const PlanPrint = (() => {
         </div>
         ${overrideBanner}
         <div class="bp-metrics">
-          ${mini("卷面实得", `${n(c.current_total)} / ${paper.full_mark}`, `得分率 ${pct(c.score_rate)} · 总失分 ${n(c.total_lost)}`)}
+          ${mini(settings.scoreLabel || "卷面实得", `${n(c.current_total)} / ${paper.full_mark}`, `得分率 ${pct(c.score_rate)} · 总失分 ${n(c.total_lost)}`)}
           ${mini("AI推荐保分", target.isGradeSubj ? `${c.final_score} 分 (${c.grade})` : `${c.final_score} 分`, oral ? `含折算口语 +${n(c.listening_bonus)}` : `卷面回收 +${n(c.recovered_score)}`)}
           ${mini("最终对外目标", target.displayMain, target.hasOverride ? "已由组长确认微调" : "采用 AI 推荐标准", true)}
           ${mini("历史合同对照", c.contract_raw != null ? String(c.contract_raw) : "未录入", c.contract_diff != null ? `AI 差值 ${plus(c.contract_diff)} 分` : "按现行系数测算")}
@@ -369,10 +369,18 @@ const PlanPrint = (() => {
           <div>${section("四档得分与算法回收拆解", "含真实回收率")}${teacherTierSVG(c.tiers)}</div>
           <div>${section("各二级知识专题精确得分率", "按薄弱排序 · 实得/满分")}${teacherKnowledgeSVG(analysis.knowledgeTopics)}</div>
         </div>
-        ${section("老师 1 对 1 沟通与讲评切入策略", "按知识树精准备课")}
-        <div class="bp-diagnosis">
-          <div><b>先肯定亮点（稳定心态）</b><p>${h(strongSummary)}掌握扎实，「${h(analysis.bestDim?.name || "优势素养")}」表现稳健。沟通时先表扬这些已过关知识专题，消除孩子抵触感。</p></div>
-          <div><b>直指最大提分矿（讲评主攻）</b><p>四档中①稳拿失 ${n(c.tiers[0]?.lost)} 分（可回收 +${n(c.tiers[0]?.recovered)}）、②中档失 ${n(c.tiers[1]?.lost)} 分（可回收 +${n(c.tiers[1]?.recovered)}）；知识树上集中暴露在${h(weakTopicSummary)}，讲评优先死磕第 3 页前 6 道高回收失分题。</p></div>
+        <div class="bp-teacher-competency">
+          <div>
+            ${section(ExpertCopy.radarTitle(), "对应本卷考查维度")}
+            ${radarSVG(analysis.competencies)}
+          </div>
+          <div>
+            ${section("老师 1 对 1 沟通与讲评切入策略", "按知识树精准备课")}
+            <div class="bp-diagnosis">
+              <div><b>先肯定亮点（稳定心态）</b><p>${h(strongSummary)}掌握扎实，「${h(analysis.bestDim?.name || "优势素养")}」表现稳健。沟通时先表扬这些已过关知识专题，消除孩子抵触感。</p></div>
+              <div><b>直指最大提分矿（讲评主攻）</b><p>四档中①稳拿失 ${n(c.tiers[0]?.lost)} 分（可回收 +${n(c.tiers[0]?.recovered)}）、②中档失 ${n(c.tiers[1]?.lost)} 分（可回收 +${n(c.tiers[1]?.recovered)}）；知识树上集中暴露在${h(weakTopicSummary)}，讲评优先死磕第 3 页前 6 道高回收失分题。</p></div>
+            </div>
+          </div>
         </div>`;
 
     const qRows = c.questions.map((q) => {

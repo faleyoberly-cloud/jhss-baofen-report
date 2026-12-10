@@ -87,9 +87,8 @@ def _build_band_if_formula(total_cell: str, subject: str, tier_code: Optional[st
 
 
 def _grade_pass_floor(subject, rules):
-    grades = rules.get(subject, {}).get("grades") or []
-    mins = [g["min"] for g in grades if g.get("min") is not None]
-    return min(mins) if mins else 65
+    grades = rules.get(subject, {}).get("grades") or DEFAULT_RULES[subject]["grades"]
+    return min(g["min"] for g in grades if g.get("min") is not None)
 
 
 def _format_grade_note(subject, rules):

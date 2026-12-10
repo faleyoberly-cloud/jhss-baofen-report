@@ -107,8 +107,12 @@ const ExpertCopy = (() => {
         rawValue: displayGrade,
       };
     }
-    const finalNum = hasOverride ? Number(override.value) : aiScore;
-    const eligible = hasOverride ? finalNum > 0 : calc.guarantee_eligible !== false;
+    const overrideText = hasOverride ? String(override.value).trim() : "";
+    const numericTarget = hasOverride
+      ? (overrideText === "不保分" ? null : Number(overrideText))
+      : Number(aiScore);
+    const finalNum = Number.isFinite(numericTarget) && numericTarget > 0 ? numericTarget : null;
+    const eligible = finalNum !== null && (hasOverride || calc.guarantee_eligible !== false);
     return {
       isGradeSubj: false,
       eligible,
@@ -119,7 +123,7 @@ const ExpertCopy = (() => {
       displayMain: eligible ? `${finalNum} 分` : "先夯实基础",
       displayShort: eligible ? `${finalNum} 分` : "暂不保分",
       displayScore: finalNum,
-      rawValue: finalNum,
+      rawValue: finalNum ?? "不保分",
     };
   }
 
@@ -131,9 +135,8 @@ const ExpertCopy = (() => {
     return { label: "急需补漏", tone: "urgent", color: "#a42646" };
   }
 
-  function radarTitle(subject) {
-    if (hasKD()) return KnowledgeDiagnosis.radarTitle(subject);
-    return `${subject || "学科"}多维核心素养画像`;
+  function radarTitle() {
+    return "学科素养画像";
   }
 
   function abilityDimensions(paper, calc, plan) {

@@ -152,7 +152,7 @@ const ShareView = (() => {
         passedChips = passT.slice(keepPass);
       }
       const dimCount = (s.abilities || []).length;
-      const radarHeading = s.radar_title || (dimCount ? `${s.subject || "学科"}${dimCount === 6 ? "六维" : dimCount === 5 ? "五维" : dimCount + "维"}核心素养画像` : "多维学科能力画像");
+      const radarHeading = "学科素养画像";
       const diagCards = Array.isArray(s.diagnosis_cards) ? s.diagnosis_cards : [];
       const customNote = (plan.note || "").trim();
 

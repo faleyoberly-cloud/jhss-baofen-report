@@ -377,10 +377,157 @@ function flattenItems(p) {
   return out;
 }
 
+// Inline for independent Edge function deployment. The offline build checks both copies.
+const EDGE_RULE_PRESETS = {
+  "default_rules": {
+    "语文": {
+      "full_mark": 150,
+      "has_grade": false,
+      "bands": [
+        {"label":"≤90","max":90,"rates":{"①":0.65,"②":0.3,"③":0.0,"④":0.0}},
+        {"label":"90<分数≤105","max":105,"rates":{"①":0.65,"②":0.35,"③":0.05,"④":0.05}},
+        {"label":"105<分数≤115","max":115,"rates":{"①":0.7,"②":0.4,"③":0.1,"④":0.05}},
+        {"label":">115","max":null,"rates":{"①":0.7,"②":0.4,"③":0.15,"④":0.1}}
+      ]
+    },
+    "数学": {
+      "full_mark": 150,
+      "has_grade": false,
+      "bands": [
+        {"label":"≤65（极低基础）","max":65,"rates":{"①":0.15,"②":0.05,"③":0,"④":0}},
+        {"label":"65<分数≤84（薄弱）","max":84,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0}},
+        {"label":"84<分数≤105（夯实）","max":105,"rates":{"①":0.38,"②":0.2,"③":0.05,"④":0}},
+        {"label":"105<分数≤125（提分）","max":125,"rates":{"①":0.4,"②":0.25,"③":0.1,"④":0}},
+        {"label":">125（冲刺拔尖）","max":null,"rates":{"①":0.5,"②":0.3,"③":0.15,"④":0.05}}
+      ],
+      "min_guarantee_score": 84
+    },
+    "英语": {
+      "full_mark": 140,
+      "has_grade": false,
+      "bands": [
+        {"label":"≤60（极低基础）","max":60,"rates":{"①":0.15,"②":0.05,"③":0.0,"④":0.0}},
+        {"label":"60<分数≤77（薄弱）","max":77,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0.0}},
+        {"label":"77<分数≤98（夯实）","max":98,"rates":{"①":0.55,"②":0.4,"③":0.1,"④":0.0}},
+        {"label":"98<分数≤115（提分）","max":115,"rates":{"①":0.55,"②":0.4,"③":0.1,"④":0.05}},
+        {"label":">115（冲刺拔尖）","max":null,"rates":{"①":0.55,"②":0.4,"③":0.15,"④":0.05}}
+      ],
+      "min_guarantee_score": 77
+    },
+    "物理": {
+      "full_mark": 100,
+      "has_grade": true,
+      "grades": [{"min":90,"grade":"A"},{"min":85,"grade":"B+"},{"min":78,"grade":"B"},{"min":73,"grade":"B-"},{"min":null,"grade":"不保分"}],
+      "bands": [
+        {"label":"≤38（极低基础）","max":38,"rates":{"①":0.15,"②":0.05,"③":0,"④":0}},
+        {"label":"38<分数≤50（薄弱）","max":50,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0}},
+        {"label":"50<分数≤68（夯实）","max":68,"rates":{"①":0.4,"②":0.3,"③":0.2,"④":0.05}},
+        {"label":"68<分数≤82（提分）","max":82,"rates":{"①":0.45,"②":0.35,"③":0.2,"④":0.1}},
+        {"label":">82（冲A拔尖）","max":null,"rates":{"①":0.5,"②":0.3,"③":0.25,"④":0.15}}
+      ]
+    },
+    "化学": {
+      "full_mark": 100,
+      "has_grade": true,
+      "grades": [{"min":90,"grade":"A"},{"min":85,"grade":"B+"},{"min":78,"grade":"B"},{"min":65,"grade":"B-"},{"min":null,"grade":"不保分"}],
+      "bands": [
+        {"label":"≤38（极低基础）","max":38,"rates":{"①":0.15,"②":0.05,"③":0.0,"④":0.0}},
+        {"label":"38<分数≤50（薄弱）","max":50,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0.0}},
+        {"label":"50<分数≤68（夯实）","max":68,"rates":{"①":0.5,"②":0.35,"③":0.2,"④":0.05}},
+        {"label":"68<分数≤82（提分）","max":82,"rates":{"①":0.5,"②":0.35,"③":0.2,"④":0.1}},
+        {"label":">82（冲A拔尖）","max":null,"rates":{"①":0.55,"②":0.35,"③":0.25,"④":0.15}}
+      ]
+    }
+  },
+  "ermo_reference_rules": {
+    "语文": {
+      "full_mark": 150,
+      "has_grade": false,
+      "bands": [
+        {"label":"≤90","max":90,"rates":{"①":0.65,"②":0.3,"③":0.0,"④":0.0}},
+        {"label":"90<分数≤105","max":105,"rates":{"①":0.65,"②":0.35,"③":0.05,"④":0.05}},
+        {"label":"105<分数≤115","max":115,"rates":{"①":0.7,"②":0.4,"③":0.1,"④":0.05}},
+        {"label":">115","max":null,"rates":{"①":0.7,"②":0.4,"③":0.15,"④":0.1}}
+      ]
+    },
+    "数学": {
+      "full_mark": 150,
+      "has_grade": false,
+      "bands": [
+        {"label":"≤105","max":105,"rates":{"①":0.75,"②":0.4,"③":0.1,"④":0.0}},
+        {"label":"105<分数≤115","max":115,"rates":{"①":0.75,"②":0.45,"③":0.15,"④":0.1}},
+        {"label":"115<分数≤125","max":125,"rates":{"①":0.8,"②":0.5,"③":0.2,"④":0.1}},
+        {"label":">125","max":null,"rates":{"①":0.8,"②":0.5,"③":0.25,"④":0.15}}
+      ]
+    },
+    "英语": {
+      "full_mark": 140,
+      "has_grade": false,
+      "bands": [
+        {"label":"≤100","max":100,"rates":{"①":0.75,"②":0.4,"③":0.1,"④":0.0}},
+        {"label":"100<分数≤115","max":115,"rates":{"①":0.75,"②":0.45,"③":0.15,"④":0.1}},
+        {"label":"115<分数≤125","max":125,"rates":{"①":0.8,"②":0.5,"③":0.2,"④":0.1}},
+        {"label":">125","max":null,"rates":{"①":0.8,"②":0.5,"③":0.25,"④":0.15}}
+      ]
+    },
+    "物理": {
+      "full_mark": 100,
+      "has_grade": true,
+      "grades": [{"min":90,"grade":"A"},{"min":85,"grade":"B+"},{"min":78,"grade":"B"},{"min":65,"grade":"B-"},{"min":null,"grade":"不保分"}],
+      "bands": [
+        {"label":"≤65","max":65,"rates":{"①":0.75,"②":0.4,"③":0.1,"④":0.0}},
+        {"label":"65<分数≤75","max":75,"rates":{"①":0.75,"②":0.45,"③":0.15,"④":0.1}},
+        {"label":"75<分数≤85","max":85,"rates":{"①":0.8,"②":0.5,"③":0.2,"④":0.1}},
+        {"label":">85","max":null,"rates":{"①":0.8,"②":0.5,"③":0.25,"④":0.15}}
+      ]
+    },
+    "化学": {
+      "full_mark": 100,
+      "has_grade": true,
+      "grades": [{"min":90,"grade":"A"},{"min":85,"grade":"B+"},{"min":78,"grade":"B"},{"min":65,"grade":"B-"},{"min":null,"grade":"不保分"}],
+      "bands": [
+        {"label":"≤65","max":65,"rates":{"①":0.75,"②":0.4,"③":0.1,"④":0.0}},
+        {"label":"65<分数≤75","max":75,"rates":{"①":0.75,"②":0.45,"③":0.15,"④":0.1}},
+        {"label":"75<分数≤85","max":85,"rates":{"①":0.8,"②":0.5,"③":0.2,"④":0.1}},
+        {"label":">85","max":null,"rates":{"①":0.8,"②":0.5,"③":0.25,"④":0.15}}
+      ]
+    }
+  }
+};
+const presets = EDGE_RULE_PRESETS;
+  const previousRecommended = {
+    "数学": {"full_mark":150,"has_grade":false,"bands":[{"label":"≤65（极低基础）","max":65,"rates":{"①":0.15,"②":0.05,"③":0.0,"④":0.0}},{"label":"65<分数≤84（薄弱）","max":84,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0.0}},{"label":"84<分数≤105（夯实）","max":105,"rates":{"①":0.45,"②":0.3,"③":0.05,"④":0.0}},{"label":"105<分数≤125（提分）","max":125,"rates":{"①":0.45,"②":0.3,"③":0.1,"④":0.0}},{"label":">125（冲刺拔尖）","max":null,"rates":{"①":0.5,"②":0.3,"③":0.15,"④":0.05}}],"min_guarantee_score":84},
+    "物理": {"full_mark":100,"has_grade":true,"grades":[{"min":90,"grade":"A"},{"min":85,"grade":"B+"},{"min":78,"grade":"B"},{"min":65,"grade":"B-"},{"min":null,"grade":"不保分"}],"bands":[{"label":"≤38（极低基础）","max":38,"rates":{"①":0.15,"②":0.05,"③":0.0,"④":0.0}},{"label":"38<分数≤50（薄弱）","max":50,"rates":{"①":0.35,"②":0.2,"③":0.05,"④":0.0}},{"label":"50<分数≤68（夯实）","max":68,"rates":{"①":0.5,"②":0.35,"③":0.2,"④":0.05}},{"label":"68<分数≤82（提分）","max":82,"rates":{"①":0.5,"②":0.35,"③":0.2,"④":0.1}},{"label":">82（冲A拔尖）","max":null,"rates":{"①":0.55,"②":0.35,"③":0.25,"④":0.15}}]}
+  };
+  const rulesCalibrationVersion = 2;
+  function sameRuleValue(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+    return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => Object.hasOwn(b,k) && sameRuleValue(a[k],b[k]));
+  }
+  function migrateRules(db) {
+    if (db.rules_calibration_version === rulesCalibrationVersion) return false;
+    if (db.rules_calibration_version == null && sameRuleValue(db.rules, presets.ermo_reference_rules)) {
+      db.rules = structuredClone(presets.default_rules);
+    } else {
+      const changes = {};
+      for (const [subject, previous] of Object.entries(previousRecommended)) {
+        const current = db.rules?.[subject];
+        if (!current || !sameRuleValue(current.bands, previous.bands)) continue;
+        const next = presets.default_rules[subject];
+        changes[subject] = {...current, bands: structuredClone(next.bands)};
+        if (subject === "物理" && sameRuleValue(current.grades, previous.grades)) changes[subject].grades = structuredClone(next.grades);
+      }
+      if (Object.keys(changes).length) db.rules = {...db.rules, ...changes};
+    }
+    db.rules_calibration_version = rulesCalibrationVersion;
+    return true;
+  }
+
 const strongJSON = { type: "json", consistency: "strong" };
 const journalKey = v => "changes-v2/" + v + ".json";
 
-async function readFullDb(store) {
+async function readFullDb(store, attempt = 0) {
   const db = await store.get(STATE_KEY, strongJSON);
   if (!db) return null;
   db.version ||= 1;
@@ -396,6 +543,23 @@ async function readFullDb(store) {
       n++;
     }
     if (n < 4) break;
+  }
+  if (db.rules_calibration_version !== rulesCalibrationVersion) {
+    const migrated = {rules: db.rules, rules_calibration_version: db.rules_calibration_version};
+    migrateRules(migrated);
+    const event = {action:"calibrate_rules", rules_calibration_version:rulesCalibrationVersion};
+    if (migrated.rules !== db.rules) event.rules = migrated.rules;
+    const revision = {event, updated_at:Date.now()};
+    try {
+      await store.setJSON(journalKey(db.version + 1), revision, {cacheControl:"no-store", onlyIfNew:true});
+    } catch (err) {
+      if (err.code !== "PRECONDITION_FAILED") throw err;
+      if (attempt >= 12) rejectRequest(409, "当前同时保存人数较多，请重试", "WRITE_CONFLICT");
+      return readFullDb(store, attempt + 1);
+    }
+    apply(db,event);
+    db.version++;
+    db.updated_at = revision.updated_at;
   }
   return db;
 }
@@ -437,11 +601,11 @@ async function readFullDb(store) {
       }
       case "calibrate_rules":
         if (e.rules) db.rules = e.rules;
-        db.rules_calibration_version = 1;
+        db.rules_calibration_version = e.rules_calibration_version ?? 1;
         break;
       case "update_rules":
         db.rules = e.rules;
-        if (e.rules_calibration_version === 1) db.rules_calibration_version = 1;
+        if (e.rules_calibration_version != null) db.rules_calibration_version = e.rules_calibration_version;
         break;
       case "replace_all": Object.assign(db, e.db); break;
       case "add_paper": db.papers.push(e.paper); db.students[e.paper.id] = []; break;

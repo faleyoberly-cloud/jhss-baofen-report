@@ -894,10 +894,8 @@ const KnowledgeDiagnosis = (() => {
     };
   }
 
-  function radarTitle(subject) {
-    const schema = COMPETENCY_SCHEMAS[subject] || COMPETENCY_SCHEMAS["数学"];
-    const dimWord = schema.length === 6 ? "六维" : schema.length === 5 ? "五维" : `${schema.length}维`;
-    return `${subject || "学科"}${dimWord}核心素养画像`;
+  function radarTitle() {
+    return "学科素养画像";
   }
 
   function selectChartTopics(topics, maxRows = 7) {

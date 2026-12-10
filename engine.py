@@ -89,15 +89,15 @@ def _bands(rows):
             for label, upper, *rates in rows]
 
 
-DEFAULT_RULES = copy.deepcopy(ERMO_REFERENCE_RULES)
-DEFAULT_RULES["数学"].update(min_guarantee_score=84, bands=_bands([
+_PREVIOUS_DEFAULT_RULES = copy.deepcopy(ERMO_REFERENCE_RULES)
+_PREVIOUS_DEFAULT_RULES["数学"].update(min_guarantee_score=84, bands=_bands([
     ("≤65（极低基础）", 65, 0.15, 0.05, 0.00, 0.00),
     ("65<分数≤84（薄弱）", 84, 0.35, 0.20, 0.05, 0.00),
     ("84<分数≤105（夯实）", 105, 0.45, 0.30, 0.05, 0.00),
     ("105<分数≤125（提分）", 125, 0.45, 0.30, 0.10, 0.00),
     (">125（冲刺拔尖）", None, 0.50, 0.30, 0.15, 0.05),
 ]))
-DEFAULT_RULES["英语"].update(min_guarantee_score=77, bands=_bands([
+_PREVIOUS_DEFAULT_RULES["英语"].update(min_guarantee_score=77, bands=_bands([
     ("≤60（极低基础）", 60, 0.15, 0.05, 0.00, 0.00),
     ("60<分数≤77（薄弱）", 77, 0.35, 0.20, 0.05, 0.00),
     ("77<分数≤98（夯实）", 98, 0.55, 0.40, 0.10, 0.00),
@@ -105,13 +105,42 @@ DEFAULT_RULES["英语"].update(min_guarantee_score=77, bands=_bands([
     (">115（冲刺拔尖）", None, 0.55, 0.40, 0.15, 0.05),
 ]))
 for _subject in ("物理", "化学"):
-    DEFAULT_RULES[_subject]["bands"] = _bands([
+    _PREVIOUS_DEFAULT_RULES[_subject]["bands"] = _bands([
         ("≤38（极低基础）", 38, 0.15, 0.05, 0.00, 0.00),
         ("38<分数≤50（薄弱）", 50, 0.35, 0.20, 0.05, 0.00),
         ("50<分数≤68（夯实）", 68, 0.50, 0.35, 0.20, 0.05),
         ("68<分数≤82（提分）", 82, 0.50, 0.35, 0.20, 0.10),
         (">82（冲A拔尖）", None, 0.55, 0.35, 0.25, 0.15),
     ])
+
+RULES_CALIBRATION_VERSION = 2
+DEFAULT_RULES = copy.deepcopy(_PREVIOUS_DEFAULT_RULES)
+for _subject, _new_rates in {
+    "数学": [(.15, .05, 0, 0), (.35, .20, .05, 0), (.38, .20, .05, 0), (.40, .25, .10, 0), (.50, .30, .15, .05)],
+    "物理": [(.15, .05, 0, 0), (.35, .20, .05, 0), (.40, .30, .20, .05), (.45, .35, .20, .10), (.50, .30, .25, .15)],
+}.items():
+    for _band, _rates in zip(DEFAULT_RULES[_subject]["bands"], _new_rates):
+        _band["rates"] = dict(zip("①②③④", _rates))
+DEFAULT_RULES["物理"]["grades"][3]["min"] = 73
+
+
+def migrate_calibrated_rules(rules, version):
+    """Upgrade recognized defaults once. Explicit reference and custom rules stay selectable."""
+    if version == RULES_CALIBRATION_VERSION:
+        return rules
+    if version is None and rules == ERMO_REFERENCE_RULES:
+        return copy.deepcopy(DEFAULT_RULES)
+    result = dict(rules)
+    for subject in ("数学", "物理"):
+        current = rules.get(subject, {})
+        previous = _PREVIOUS_DEFAULT_RULES[subject]
+        if current.get("bands") != previous["bands"]:
+            continue
+        updated = {**current, "bands": copy.deepcopy(DEFAULT_RULES[subject]["bands"])}
+        if subject == "物理" and current.get("grades") == previous["grades"]:
+            updated["grades"] = copy.deepcopy(DEFAULT_RULES[subject]["grades"])
+        result[subject] = updated
+    return result
 
 
 def round_score(value: float, digits: int = 0) -> float:

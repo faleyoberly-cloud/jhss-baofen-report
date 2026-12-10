@@ -44,7 +44,7 @@
   }
   function seedData() {
     const {papers, rules, students, syllabuses} = window.__OFFLINE_DB__;
-    return {papers, rules, students, syllabuses, rules_calibration_version:1};
+    return {papers, rules, students, syllabuses, rules_calibration_version:BaofenStateModel.rulesCalibrationVersion};
   }
   let cacheError = "";
   function initStore() {
@@ -492,9 +492,8 @@
   }
 
   function gradePassFloor(subject, rules) {
-    const gs = (rules || DB.rules)[subject]?.grades || [];
-    const mins = gs.map(g => g.min).filter(v => v != null && Number.isFinite(v));
-    return mins.length ? Math.min(...mins) : 65;
+    const gs = (rules || DB.rules)[subject]?.grades || DEFAULT_RULES[subject].grades;
+    return Math.min(...gs.map(g => g.min).filter(Number.isFinite));
   }
 
   function eligibilityFormula(subject, current, final, rules) {

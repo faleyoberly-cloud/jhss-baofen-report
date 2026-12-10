@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from engine import DEFAULT_RULES, ERMO_REFERENCE_RULES, DIFFICULTY_LEVELS
+from engine import DEFAULT_RULES, ERMO_REFERENCE_RULES, RULES_CALIBRATION_VERSION, DIFFICULTY_LEVELS
 
 APP_DIR = Path(__file__).resolve().parent
 STATIC = APP_DIR / "static"
@@ -62,13 +62,16 @@ def build(output=OUTPUT, *, private_students=None):
         for grade in (("高一", "高二", "高三") if subject == "物理" else ("高三",)):
             for tier in ("卓越", "领航", "腾飞", "乘风"):
                 assert all((subject, grade, tier, term) in keys for term in ("2027 寒", "2027 春")), "大纲索引缺失"
-    db.update(default_rules=DEFAULT_RULES, ermo_reference_rules=ERMO_REFERENCE_RULES, difficulty_levels=DIFFICULTY_LEVELS)
+    db.update(rules_calibration_version=RULES_CALIBRATION_VERSION, default_rules=DEFAULT_RULES, ermo_reference_rules=ERMO_REFERENCE_RULES, difficulty_levels=DIFFICULTY_LEVELS)
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     pngs = {name: "data:image/png;base64," + base64.b64encode((STATIC / name).read_bytes()).decode("ascii")
             for name in ("favicon.png", "logo-light.png", "logo-dark.png")}
     edge = (APP_DIR / "edge-functions/api/cloud-state.js").read_text(encoding="utf-8")
     preset_source = edge.split("const EDGE_RULE_PRESETS = ", 1)[1].split(";\n", 1)[0]
     assert json.loads(preset_source) == {"default_rules": DEFAULT_RULES, "ermo_reference_rules": ERMO_REFERENCE_RULES}, "Edge 与引擎的官方系数不同"
+    sync = (APP_DIR / "edge-functions/api/middle-platform-sync.js").read_text(encoding="utf-8")
+    calibration = edge.split("  const previousRecommended", 1)[1].split("  function validateRules", 1)[0]
+    assert f"const EDGE_RULE_PRESETS = {preset_source};" in sync and calibration in sync, "中台入口的规则迁移与教师端不一致"
     assert db["rules"] == DEFAULT_RULES, "内置默认规则与引擎不一致"
     shared_model = edge.split("// BEGIN SHARED STATE MODEL\n", 1)[1].split("// END SHARED STATE MODEL", 1)[0]
     init = "\n".join((

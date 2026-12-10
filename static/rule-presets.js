@@ -1,6 +1,6 @@
 const RulePresets = (() => {
   const options = [
-    { id: "default", label: "推荐系数", full: "保分通用校准系数", detail: "按高考难度校准 · 零倒挂" },
+    { id: "default", label: "推荐系数", full: "保分通用校准系数", detail: "按暑期签约结果校准" },
     { id: "ermo", label: "二模系数", full: "二模卷参考系数", detail: "2025 二模原参数" },
   ];
   let pending = false;
@@ -23,7 +23,7 @@ const RulePresets = (() => {
 
   function subjectMatches(rule, template) {
     if (!rule || !template) return false;
-    return same(rule.bands, template.bands) && (rule.min_guarantee_score ?? null) === (template.min_guarantee_score ?? null);
+    return (!template.has_grade || same(rule.grades, template.grades)) && same(rule.bands, template.bands) && (rule.min_guarantee_score ?? null) === (template.min_guarantee_score ?? null);
   }
 
   function subjectMode(subject, rules) {
@@ -74,9 +74,8 @@ const RulePresets = (() => {
 
   function selector(scope, rules, subjectFilter = null) {
     const subjects = subjectFilter ? [subjectFilter] : ["语文", "数学", "英语", "物理", "化学"];
-    const modes = subjects.map((s) => subjectMode(s, rules));
-    const allDefault = modes.every((m) => m === "default");
-    const allErmo = modes.every((m) => m === "ermo");
+    const allDefault = subjects.every(s => subjectMatches(rules?.[s], subjectTemplate("default", s)));
+    const allErmo = subjects.every(s => subjectMatches(rules?.[s], subjectTemplate("ermo", s)));
     const active = allDefault ? "default" : allErmo ? "ermo" : null;
     const locked = scope === "official" && isLocked();
     const statusText = subjectFilter
@@ -110,7 +109,7 @@ const RulePresets = (() => {
     if (!tpl) return toast("预设未加载，请刷新后重试", "error");
     const base = scope === "sandbox" ? (STATE.sandboxRules || STATE.rules) : STATE.rules;
     const nextRules = structuredClone(base);
-    const keepGrades = nextRules[subject]?.has_grade && Array.isArray(nextRules[subject]?.grades) ? structuredClone(nextRules[subject].grades) : null;
+    const keepGrades = mode === "ermo" && nextRules[subject]?.has_grade && Array.isArray(nextRules[subject]?.grades) ? structuredClone(nextRules[subject].grades) : null;
     nextRules[subject] = structuredClone(tpl);
     if (keepGrades) nextRules[subject].grades = keepGrades;
     await commitRules(nextRules, scope, `【${subject}】已切换为${mode === "default" ? "推荐系数" : "二模系数"}`);
@@ -126,9 +125,11 @@ const RulePresets = (() => {
     const template = original(id);
     if (!template) return toast("预设未加载，请刷新后重试", "error");
     const nextRules = structuredClone(template);
-    // Preserve customized Physics/Chemistry grade lines if teacher modified them
-    for (const s of ["物理", "化学"]) {
-      if (STATE.rules?.[s]?.grades) nextRules[s].grades = structuredClone(STATE.rules[s].grades);
+    if (id === "ermo") {
+      const base = scope === "sandbox" ? (STATE.sandboxRules || STATE.rules) : STATE.rules;
+      for (const s of ["物理", "化学"]) {
+        if (base?.[s]?.grades) nextRules[s].grades = structuredClone(base[s].grades);
+      }
     }
     const label = options.find((o) => o.id === id)?.full || "所选预设";
     await commitRules(nextRules, scope, `五科正式规则已切换为${label}`);
