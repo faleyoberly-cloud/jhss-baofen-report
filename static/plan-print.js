@@ -11,14 +11,6 @@ const PlanPrint = (() => {
     const t = String(s || "");
     return t.length > max ? t.slice(0, max - 1) + "…" : t;
   };
-  const topicLabelForQ = (subject, q) => {
-    if (typeof KnowledgeDiagnosis !== "undefined") {
-      const node = KnowledgeDiagnosis.parseTag(subject, q.tag, q.section);
-      return q.score_mode === "weighted_parent" ? node.l2 : node.shortLeaf;
-    }
-    return q.score_mode === "weighted_parent" ? q.section : leaf(q.tag);
-  };
-
   function section(title, aside = "") {
     return `<header class="bp-section"><h3>${h(title)}</h3><small>${h(aside)}</small></header>`;
   }
@@ -41,12 +33,11 @@ const PlanPrint = (() => {
     return `<div class="bp-runner"><img src="${assets.light}" alt="家辉高中私塾"><span>${h(s.row.name)}　/　${h(s.paper.subject)}　/　${h(tag)}</span></div><h2 class="bp-title">${h(title)}</h2>`;
   }
 
-  // Dynamic N-Axis Subject Core Competency Radar SVG (4, 5, or 6 axes; zero label clipping!)
-  function radarSVG(dims) {
+  function radarSVG(dims, { parent = false } = {}) {
     const list = Array.isArray(dims) && dims.length >= 3 ? dims : [];
     if (!list.length) return "";
     const N = list.length;
-    const cx = 170, cy = 126, R = 68;
+    const cx = 170, cy = 126, R = parent ? 82 : 68;
     const angles = list.map((_, i) => -Math.PI / 2 + (i * 2 * Math.PI) / N);
     const pt = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
 
@@ -60,18 +51,25 @@ const PlanPrint = (() => {
       return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e3dbe9" stroke-width="0.95"/>`;
     }).join("");
 
-    const polyPts = list.map((d, i) => {
-      const ratio = d.tested === false ? 0.5 : Math.max(0.18, Math.min(1, (d.score100 || 0) / 100));
-      return pt(R * ratio, angles[i]).map((v) => v.toFixed(1)).join(",");
-    }).join(" ");
+    const points = list.map((d, i) => {
+      if (parent && d.tested === false) return null;
+      const ratio = d.tested === false ? 0.5 : Math.max(parent ? 0 : 0.18, Math.min(1, (d.score100 || 0) / 100));
+      return pt(R * ratio, angles[i]).map((v) => v.toFixed(1));
+    });
+    const outline = points.every(Boolean)
+      ? `<polygon points="${points.map(point => point.join(",")).join(" ")}" fill="rgba(91,45,144,0.16)" stroke="#5b2d90" stroke-width="2" stroke-linejoin="round"/>`
+      : points.map((point, i) => {
+        const next = points[(i + 1) % N];
+        return point && next ? `<line x1="${point[0]}" y1="${point[1]}" x2="${next[0]}" y2="${next[1]}" stroke="#5b2d90" stroke-width="2"/>` : "";
+      }).join("");
 
     const dots = list.map((d, i) => {
-      const ratio = d.tested === false ? 0.5 : Math.max(0.18, Math.min(1, (d.score100 || 0) / 100));
-      const [x, y] = pt(R * ratio, angles[i]);
+      if (!points[i]) return "";
+      const [x, y] = points[i];
       if (d.tested === false) {
-        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.2" fill="#fff" stroke="#9990a6" stroke-width="1.7" stroke-dasharray="2,1.4"/>`;
+        return `<circle cx="${x}" cy="${y}" r="4.2" fill="#fff" stroke="#9990a6" stroke-width="1.7" stroke-dasharray="2,1.4"/>`;
       }
-      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.2" fill="#5b2d90" stroke="#fff" stroke-width="1.5"/>`;
+      return `<circle cx="${x}" cy="${y}" r="4.2" fill="#5b2d90" stroke="#fff" stroke-width="1.5"/>`;
     }).join("");
 
     const labels = list.map((d, i) => {
@@ -96,42 +94,24 @@ const PlanPrint = (() => {
       return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" class="bp-radar-lbl" style="fill:${muted ? "#8c8396" : "#2f1b42"}">${h(titleText)}</text>`;
     }).join("");
 
-    return `<svg role="img" aria-label="${N}维学科核心素养雷达图" viewBox="0 0 340 248">
-      ${rings}${axes}
-      <polygon points="${polyPts}" fill="rgba(91,45,144,0.16)" stroke="#5b2d90" stroke-width="2" stroke-linejoin="round"/>
-      ${dots}${labels}
-    </svg>`;
+    return `<svg role="img" aria-label="${N}维学科素养雷达图" viewBox="0 0 340 248">${rings}${axes}${outline}${dots}${labels}</svg>`;
   }
 
-  // Knowledge-Tree L2 Topic Mastery Chart for Parent Edition (ZERO small scores / fractions!)
-  function parentKnowledgeSVG(knowledgeTopics, maxRows = 7) {
-    const sel = typeof KnowledgeDiagnosis !== "undefined"
-      ? KnowledgeDiagnosis.selectChartTopics(knowledgeTopics, maxRows)
-      : { shown: (knowledgeTopics || []).slice(0, maxRows), otherPassed: [], otherWeak: [] };
-    const list = sel.shown;
-    const rowH = 36;
-    const H = Math.max(126, list.length * rowH + 4);
-    const svg = `<svg role="img" aria-label="知识体系二级专题掌握图谱" viewBox="0 0 330 ${H}" style="max-height:68mm">${list.map((t, i) => {
-      const y = 13 + i * rowH;
-      const rate = Math.max(0, Math.min(1, t.rate ?? (t.pct || 0) / 100));
-      const lvlText = t.level === "基本稳固" ? "努力提升" : (t.level === "已过关" ? "" : (t.level || ""));
-      return `<g>
-        <text x="0" y="${y}" class="bp-kt-name">${h(clip(t.name, 14))}</text>
-        ${lvlText ? `<text x="328" y="${y}" text-anchor="end" class="bp-kt-lvl" style="fill:${h(t.color)}">${h(lvlText)}</text>` : ""}
-        <rect y="${y + 5}" width="328" height="5.5" rx="2.75" fill="#eeeaf2"/>
-        <rect y="${y + 5}" width="${(rate > 0 ? Math.max(10, 328 * rate) : 8).toFixed(1)}" height="5.5" rx="2.75" fill="${h(t.color)}"/>
-        <text x="0" y="${y + 22}" class="bp-kt-sub">${h(clip(t.subHint, 29))}</text>
-      </g>`;
-    }).join("")}</svg>`;
+  function chartTone(item) {
+    return /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : "#8c8396";
+  }
 
-    const notes = [];
-    if (sel.otherPassed.length) {
-      notes.push(`其余 ${sel.otherPassed.length} 个已过关专题：${sel.otherPassed.slice(0, 5).map((t) => t.name).join("、")}${sel.otherPassed.length > 5 ? "等" : ""}`);
-    }
-    if (sel.otherWeak.length) {
-      notes.push(`另涉待加固专题：${sel.otherWeak.slice(0, 3).map((t) => t.name).join("、")}`);
-    }
-    return svg + (notes.length ? `<p class="bp-kt-foot">${h(notes.join(" · "))}</p>` : "");
+  function parentRadar(axes, analysis) {
+    const foot = [
+      analysis.bestDim?.tested && `<span><b>优势素养</b> ${h(analysis.bestDim.name)}</span>`,
+      analysis.weakDim?.tested && analysis.weakDim !== analysis.bestDim && `<span><b>重点补强</b> ${h(analysis.weakDim.name)}</span>`,
+    ].filter(Boolean).join("");
+    return `<div class="bp-radar-body">
+        <div class="bp-radar-panel">${radarSVG(axes, { parent: true })}</div>
+        <ul class="bp-axis-list">${axes.map(axis => `<li style="--tone:${chartTone(axis)}">
+          <i aria-hidden="true"></i><b>${h(axis.name)}</b>${axis.level ? `<small>${h(axis.level)}</small>` : ""}<span>${h(axis.comment)}</span>
+        </li>`).join("")}</ul>
+      </div>${foot ? `<p class="bp-chart-foot">${foot}</p>` : ""}`;
   }
 
   // Teacher Edition detailed tier bar chart (includes exact lost/rate/recovered)
@@ -173,20 +153,11 @@ const PlanPrint = (() => {
     const { row, paper, plan, override } = s, c = row.calc;
     const target = ExpertCopy.effectiveTarget(paper, c, override);
     const analysis = ExpertCopy.analyzeStudent(paper, c, plan);
-    const dims = analysis.competencies;
-    const weakItems = analysis.weakItems;
-    const diagCards = ExpertCopy.buildParentDiagnosisCards(paper, row, target, weakItems, analysis);
-    const rTitle = ExpertCopy.radarTitle(paper.subject);
+    const brief = ExpertCopy.parentBrief({ ...analysis, subject: paper.subject });
 
     const targetSub = target.isGradeSubj
       ? (target.eligible ? "上海等级考目标等第" : "建议巩固基础后复测")
       : (target.eligible ? (paper.subject === "英语" && paper.full_mark === 140 ? "满分 150（含折算口语）" : `满分 ${c.final_full_mark} · 上海高考对标`) : "建议巩固基础后复测");
-
-    const untestedCount = dims.filter((d) => !d.tested).length;
-    const radarFootParts = [];
-    if (analysis.bestDim) radarFootParts.push(`优势素养：${analysis.bestDim.name}`);
-    if (analysis.weakDim && analysis.weakDim !== analysis.bestDim) radarFootParts.push(`重点补强：${analysis.weakDim.name}`);
-    if (untestedCount) radarFootParts.push("虚线点表示本卷未涉及");
 
     const customNote = (settings.note || "").trim();
     const insight = (ExpertCopy.EXAM_INSIGHTS && ExpertCopy.EXAM_INSIGHTS[paper.subject]) || ExpertCopy.EXAM_INSIGHTS["数学"];
@@ -194,36 +165,19 @@ const PlanPrint = (() => {
       ? `${insight.steps[0]}，${insight.steps[3]}`
       : "紧跟课上母题拆解，按周完成错题变式复盘";
 
-    const stageRowsHtml = (plan.stages || []).map((st) => {
-      const nums = String(st.range || "").match(/\d+/g)?.map(Number) || [];
-      const fromNo = nums[0] || 1;
-      const toNo = nums[1] || fromNo;
-      const segLessons = (plan.lessons || []).filter(
-        (l) => l.season === st.season && l.number >= fromNo && l.number <= toNo
-      );
-      const firstTitle = segLessons[0]?.title || st.name || "";
-      const lastTitle = segLessons.at(-1)?.title || firstTitle;
-      const coreModules = firstTitle && lastTitle && firstTitle !== lastTitle
-        ? `${firstTitle} 至 ${lastTitle}`
-        : firstTitle;
-      const focusEntries = [];
-      for (const l of segLessons) {
-        if (!l.linked?.length) continue;
-        const topic = topicLabelForQ(paper.subject, l.linked[0]);
-        focusEntries.push(`<strong>${h(l.label)} · ${h(topic)}</strong>`);
-      }
-      const focusCell = focusEntries.length
-        ? focusEntries.slice(0, 3).join("<br>")
-        : `<span class="bp-stage-habit">${h(defaultStageHabit)}</span>`;
-      return `<tr>
-        <th><b>${h(st.range)}</b><small>${h(st.season)}</small></th>
-        <td>${h(coreModules)}</td>
-        <td>${h(st.goal || "")}</td>
-        <td class="bp-stage-focus">${focusCell}</td>
+    const stages = Syllabus.parentStages(plan, paper.subject, defaultStageHabit);
+    const stageRowsHtml = stages.map((stage, i) => {
+      const startTerm = i !== 0 && stage.season !== stages[i - 1].season;
+      return `<tr${startTerm ? ' class="bp-stage-term-start"' : ""}>
+        <th scope="row"><b>${h(stage.range)}</b>${stage.name ? `<small>${h(stage.name)}</small>` : ""}</th>
+        <td class="bp-stage-copy">${h(stage.modules)}</td>
+        <td class="bp-stage-copy">${h(stage.goal)}</td>
+        <td class="bp-stage-focus">${stage.focus.length
+          ? stage.focus.map(focus => `<strong>${h(focus)}</strong>`).join("<br>")
+          : `<span class="bp-stage-habit">${h(stage.habit)}</span>`}</td>
       </tr>`;
     }).join("");
 
-    // Front side (正面 01/02): Banner + 2 KPIs + Radar & Knowledge Tree + Weak Knowledge Cards
     const frontPage = `<div class="bp-duplex bp-duplex-front">
         <header class="bp-cover bp-cover-duplex">
           <div class="bp-cover-top"><img src="${assets.dark}" alt="家辉高中私塾"><span>家辉私享档案</span></div>
@@ -232,40 +186,34 @@ const PlanPrint = (() => {
             <div class="bp-hero-line"><h1>${h(row.name)}</h1><h2>${h(paper.subject)}专属保分报告</h2></div>
           </div>
         </header>
-        <div class="bp-metrics bp-two">
+        <div class="bp-score-pair${target.eligible ? "" : " is-foundation"}">
           ${mini(settings.scoreLabel || "本次测评卷面", `${n(c.current_total)} 分`, `试卷满分 ${paper.full_mark} 分`)}
           ${mini(target.eligible ? "推荐保分目标" : "现阶段建议", target.displayMain, targetSub, true)}
         </div>
-        ${!target.eligible ? '<aside class="bp-risk bp-duplex-risk"><b>温馨建议</b>　当前阶段建议先夯实核心基础专题，完成阶段复测后再正式敲定保分签约目标。</aside>' : ""}
-        <div class="bp-chartcols bp-duplex-charts">
-          <div class="bp-duplex-radar-col">
-            ${section(rTitle, `${dims.length} 维上海新高考素养`)}
-            ${radarSVG(dims)}
-            <p class="bp-kt-foot">${h(radarFootParts.join(" · "))}</p>
-          </div>
-          <div>
-            ${section("知识体系专题掌握图谱", "按薄弱程度排序 · 附薄弱细目")}
-            ${parentKnowledgeSVG(analysis.knowledgeTopics, 7)}
-          </div>
-        </div>
-        ${section("错题知识点深度溯源与突破处方")}
-        <div class="bp-weak-grid bp-duplex-weak">${weakItems.slice(0, 4).map((w) => `
-          <article class="bp-weak-card bp-${w.badgeTone}">
-            <div class="bp-weak-head"><span class="bp-prio">${h(w.priority)}</span><b>${h(w.topic)}</b><small>${h(w.examTag || w.section)}</small></div>
-            <div class="bp-weak-path">知识定位：${h(w.path || w.section)}</div>
-            <p><strong>错因剖析：</strong>${h(w.cause)}。</p>
-            <p><strong>突破动作：</strong>${h(w.fix)}。</p>
-          </article>`).join("") || `<p class="bp-kt-foot">本次测评各知识专题完成度均非常出色，下阶段重点聚焦高难压轴变式与考场限时稳态。</p>`}</div>
+        <section class="bp-parent-chart" data-chart-mode="radar">
+          ${section(ExpertCopy.radarTitle(paper.subject), "素养速览")}
+          ${parentRadar(brief.axes, analysis)}
+        </section>
+        <section class="bp-prescriptions">
+          ${section("提分处方", "错因与突破动作")}
+          ${brief.weakItems.map((w, i) => `
+            <article class="bp-recipe bp-${h(w.badgeTone)}">
+              <div class="bp-recipe-priority"><b>${String(i + 1).padStart(2, "0")}</b><small>${h(w.priority)}</small></div>
+              <div class="bp-recipe-body">
+                <header><h4>${h(w.topic)}</h4><small>${h(w.examTag || w.section)}</small></header>
+                ${w.path ? `<div class="bp-recipe-path">${h(w.path)}</div>` : ""}
+                <p><strong>症结</strong>${h(w.cause)}</p>
+                <p><strong>突破</strong>${h(w.fix)}</p>
+              </div>
+            </article>`).join("") || "<p>本卷没有明显薄弱点，后续用限时变式巩固稳定性。</p>"}
+        </section>
       </div>`;
 
-    // Back side (反面 02/02): Diagnosis Cards + 4-Col Stage Syllabus Table + Customization Note + Optional Custom Note + Signatures
     const backPage = `<div class="bp-duplex bp-duplex-back">
         <div class="bp-runner bp-duplex-runner"><img src="${assets.light}" alt="家辉高中私塾"><span>${h(row.name)}　/　${h(paper.subject)}　/　专属保分报告</span></div>
-        ${section("深度诊断与考情解读")}
-        <div class="bp-diagnosis bp-duplex-diag">${diagCards.map((d) => `<div><b>${h(d.title)}</b><p>${h(d.text)}</p></div>`).join("")}</div>
-        ${section("阶段课程安排")}
+        ${section("阶段课程安排", `寒春课程 · ${plan.lessons.length} 讲`)}
         <table class="bp-stage-table bp-duplex-stage-table">
-          <thead><tr><th style="width:16%;">讲次</th><th style="width:21%;">核心模块课题</th><th style="width:37%;">阶段教学目标</th><th style="width:26%;">${h(row.name)}重点跟进</th></tr></thead>
+          <thead><tr><th scope="col">讲次</th><th scope="col">核心模块课题</th><th scope="col">阶段教学目标</th><th scope="col">${h(row.name)}重点跟进</th></tr></thead>
           <tbody>${stageRowsHtml}</tbody>
         </table>
         <p class="bp-syllabus-note">注：以上为参考课纲，私塾小班实际授课时，主讲老师会根据本班学生的实际学情与模考节奏灵活调整教学进度与侧重。</p>
@@ -278,13 +226,13 @@ const PlanPrint = (() => {
     return [
       {
         html: frontPage,
-        section: "素养图谱与错因溯源",
+        section: "素养画像与提分处方",
         owner: `${row.name} · ${paper.subject}`,
         duplex: true,
       },
       {
         html: backPage,
-        section: "深度诊断与课程安排",
+        section: "阶段课程安排",
         owner: `${row.name} · ${paper.subject}`,
         duplex: true,
       },
@@ -377,7 +325,7 @@ const PlanPrint = (() => {
           <div>
             ${section("老师 1 对 1 沟通与讲评切入策略", "按知识树精准备课")}
             <div class="bp-diagnosis">
-              <div><b>先肯定亮点（稳定心态）</b><p>${h(strongSummary)}掌握扎实，「${h(analysis.bestDim?.name || "优势素养")}」表现稳健。沟通时先表扬这些已过关知识专题，消除孩子抵触感。</p></div>
+              <div><b>先肯定亮点（稳定心态）</b><p>${h(strongSummary)}掌握扎实，「${h(analysis.bestDim?.name || "优势素养")}」表现稳健。沟通时先肯定这些知识专题的表现，缓解孩子的紧张感。</p></div>
               <div><b>直指最大提分矿（讲评主攻）</b><p>四档中①稳拿失 ${n(c.tiers[0]?.lost)} 分（可回收 +${n(c.tiers[0]?.recovered)}）、②中档失 ${n(c.tiers[1]?.lost)} 分（可回收 +${n(c.tiers[1]?.recovered)}）；知识树上集中暴露在${h(weakTopicSummary)}，讲评优先死磕第 3 页前 6 道高回收失分题。</p></div>
             </div>
           </div>

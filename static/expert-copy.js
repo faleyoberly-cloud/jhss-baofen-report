@@ -2,7 +2,7 @@
  * 家辉高中私塾 · 上海高考考情与一线重点高中把关名师学情诊断话术引擎 (V3.5)
  * 设计原则：
  * 1. 全程基于官方五科四级知识树（KnowledgeDiagnosis）逐错题溯源到真实知识点，彻底告别“按试卷大题名泛泛分析”；
- * 2. 分学科构建 5~6 维上海新高考核心素养画像（数学 6 维，语/英/物/化各 5 维），诚实标注本卷未测维度；
+ * 2. 分学科构建 5~6 维上海新高考学科素养画像（数学 6 维，语/英/物/化各 5 维），诚实标注本卷未测维度；
  * 3. 语言完全对齐上海四校八大高三把关名师面谈家长的专业人话，一针见血讲清错因病根与落地动作；
  * 4. 家长版（PDF & 手机 H5）严守脱敏底线：绝不泄露小题得分、失分数值、回收系数百分比及物化小数预测分。
  */
@@ -191,51 +191,6 @@ const ExpertCopy = (() => {
     return `本次${subj}测评卷面 ${Number(c.current_total)} 分。逐题拆解知识体系后能看到，孩子在${strongBasePhrase}，但${weakTopicPhrase}等关键专题失分偏多${priorityLeafClause}，导致「${weakDim?.name || "综合应用"}」成为主要短板。${goalPhrase}接下来寒春阶段先坚持“先保底、再拔高”的节奏，把高性价比的基础与中档专题逐个过关，绝不贪难贪多，先把稳分基本盘筑牢。`;
   }
 
-  function buildParentDiagnosisCards(paper, row, target, weakItems, preAnalysis = null) {
-    const c = row.calc, subj = paper.subject;
-    const analysis = preAnalysis || analyzeStudent(paper, c, null);
-    const strongNames = analysis.strongTopics.slice(0, 3).map((t) => t.name);
-    const weakTopicNames = analysis.weakTopics.slice(0, 2).map((t) => t.name);
-    const bestDim = analysis.bestDim;
-    const weakDim = analysis.weakDim;
-    const w0 = weakItems[0], w1 = weakItems[1];
-    const topCauses = [w0, w1].filter(Boolean)
-      .map((w) => {
-        const tag = w.section && w.section !== w.topic ? `【${w.section} › ${w.topic}】` : `【${w.topic}】`;
-        return `${tag}${w.cause}`;
-      })
-      .join("；");
-    const baseInsight = (EXAM_INSIGHTS[subj] || EXAM_INSIGHTS["数学"]).examFeature;
-    const examLink = w0
-      ? `本次暴露的「${w0.topic}」属于${w0.examTag}，${w1 ? `连同「${w1.topic}」（${w1.examTag}）` : ""}均是上海卷稳定高频拿分位。${baseInsight}`
-      : baseInsight;
-
-    return [
-      {
-        title: "学科优势知识板块",
-        text: strongNames.length
-          ? `本次测评中，「${strongNames.join("、")}」等二级专题完成度突出，带动「${bestDim?.name || "核心素养"}」成为当前优势项，后续做好保温与防低级失误即可。`
-          : `孩子在「${bestDim?.name || "基础概念"}」上已有起步基础，当下最需要通过小步快跑的专题过关把做题信心和手感立起来。`,
-      },
-      {
-        title: "错题暴露的核心知识盲区",
-        text: topCauses
-          ? `逐题溯源到知识细目，本阶段最拖分的症结集中在：${topCauses}。这些问题本质上是特定知识节点的条件转化或规范步骤未固化，专项攻克见效极快。`
-          : `本次测评各知识专题完成度均很高，下一步重点是在陌生情境与考场限时高压下检验零失误稳定性。`,
-      },
-      {
-        title: "上海高考/等级考考情映射",
-        text: examLink,
-      },
-      {
-        title: "寒春分阶段知识补漏抓手",
-        text: !target.eligible
-          ? `现阶段以“夯实主干专题、建立手感”为第一要务：寒假先围绕「${weakTopicNames.join("、") || "核心基础专题"}」吃透课内原型例题与两道基础变式，稳步缩小差距。`
-          : `寒假先集中火力扫清「${weakTopicNames.join("、") || (weakDim?.name || "核心薄弱专题")}」里的优先抢分细目，把「${weakDim?.name || "短板素养"}」拉齐；春季再通过上海一二模真题限时套卷打磨考场节奏，稳稳兑现「${target.displayShort}」目标。`,
-      },
-    ];
-  }
-
   function buildParentLessonNote(lesson, studentName, subject) {
     const parsedNodes = [];
     for (const q of lesson.linked || []) {
@@ -282,49 +237,11 @@ const ExpertCopy = (() => {
       const analysis = analyzeStudent(paper, c, plan);
       const insight = EXAM_INSIGHTS[paper.subject] || EXAM_INSIGHTS["数学"];
 
-      // Strictly desensitized L2 knowledge topics (NO small scores, NO lost/full fractions!)
-      const knowledgeTopics = analysis.knowledgeTopics.map((t) => ({
-        name: t.name,
-        pct: t.pct,
-        level: t.level,
-        color: t.color,
-        weakPoints: t.weakPoints,
-        subHint: t.subHint,
-      }));
-
+      const display = ParentCopy.brief(analysis);
       const defaultStageHabit = insight?.steps?.length >= 4
         ? `${insight.steps[0]}，${insight.steps[3]}`
         : "紧跟课上母题拆解，按周完成错题变式复盘";
-      const stages = plan.stages.map((st) => {
-        const nums = String(st.range || "").match(/\d+/g)?.map(Number) || [];
-        const fromNo = nums[0] || 1;
-        const toNo = nums[1] || fromNo;
-        const segLessons = (plan.lessons || []).filter(
-          (l) => l.season === st.season && l.number >= fromNo && l.number <= toNo
-        );
-        const firstTitle = segLessons[0]?.title || st.name || "";
-        const lastTitle = segLessons.at(-1)?.title || firstTitle;
-        const modules = firstTitle && lastTitle && firstTitle !== lastTitle
-          ? `${firstTitle} 至 ${lastTitle}`
-          : firstTitle;
-        const focus = [];
-        for (const l of segLessons) {
-          if (!l.linked?.length) continue;
-          const q0 = l.linked[0];
-          const node = hasKD() ? KnowledgeDiagnosis.parseTag(paper.subject, q0.tag, q0.section) : { l2: q0.section, shortLeaf: leaf(q0.tag) };
-          const topic = q0.score_mode === "weighted_parent" ? node.l2 : node.shortLeaf;
-          focus.push(`${l.label} · ${topic}`);
-        }
-        return {
-          season: st.season,
-          range: st.range,
-          name: st.name,
-          modules,
-          goal: st.goal,
-          focus: focus.slice(0, 3),
-          habit: defaultStageHabit,
-        };
-      });
+      const stages = Syllabus.parentStages(plan, paper.subject, defaultStageHabit);
 
       return {
         subject: paper.subject,
@@ -336,18 +253,8 @@ const ExpertCopy = (() => {
         target_short: target.displayShort,
         target_eligible: target.eligible,
         radar_title: radarTitle(paper.subject),
-        abilities: analysis.competencies,
-        knowledge_topics: knowledgeTopics,
-        // Keep `sections` populated from knowledge_topics for older renderer compatibility
-        sections: knowledgeTopics.slice(0, 10).map((t) => ({
-          name: t.name,
-          pct: t.pct,
-          level: t.level,
-          color: t.color,
-          subHint: t.subHint,
-        })),
-        weak_items: analysis.weakItems,
-        diagnosis_cards: buildParentDiagnosisCards(paper, row, target, analysis.weakItems, analysis),
+        abilities: display.axes,
+        weak_items: display.weakItems,
         stages,
       };
     });
@@ -363,6 +270,7 @@ const ExpertCopy = (() => {
   return {
     EXAM_INSIGHTS,
     analyzeStudent,
+    parentBrief: source => ParentCopy.brief(source),
     effectiveTarget,
     abilityDimensions,
     radarTitle,
@@ -370,7 +278,6 @@ const ExpertCopy = (() => {
     causeFor,
     buildParentWeakItems,
     buildExecutiveSummary,
-    buildParentDiagnosisCards,
     buildParentLessonNote,
     buildDefaultTeacherNote,
     buildParentSharePayload,

@@ -274,7 +274,7 @@ window.PlanStudio = (() => {
     </fieldset>` : ""}
       <div class="studio-banner">
         <b>${h(p.name)} · ${subjects.length} 科测评</b>
-        <p>${s.edition === "parent" ? "当前预览<b>家长版（一张 A4 正反 2 页防反推）</b>：正面展示核心素养雷达、知识树与错因溯源，反面展示深度诊断与 4 列阶段课程安排，不泄露小题分与系数。" : "当前预览<b>教师讲评版</b>：含逐题小分表、四档回收拆解与高频错题原题讲评要点，供内部备课。"}</p>
+        <p>${s.edition === "parent" ? "家长版为一张 A4 正反两面，包含学科素养雷达图、提分处方与详细课程安排。" : "当前预览<b>教师讲评版</b>：含逐题小分表、四档回收拆解与高频错题原题讲评要点，供内部备课。"}</p>
         ${!s.batch && subjects.length > 1 ? `<div class="studio-inline"><button type="button" data-action="single">仅当前科目</button><button type="button" data-action="multi">选择全部已考科目</button></div>` : ""}
       </div>
       ${subjects.map((k) => {

@@ -147,7 +147,7 @@ def _open_snapshot(write):
 
 
 _PUBLIC_ASSETS = {"/static/share-view.css", "/static/share-view.js", "/static/share-boot.js",
-                  "/static/plan-print.js", "/static/pdf-export.js", "/static/logo-dark.png"}
+                  "/static/parent-copy.js", "/static/plan-print.js", "/static/pdf-export.js", "/static/logo-dark.png"}
 _WEBHOOK = {"/api/middle-platform/work-order-graded", "/api/middle-platform/work-orders/batch"}
 _ADMIN_OPS = {("/api/middle-platform/config", "PUT"), ("/api/rules","PUT"),
               ("/api/rules/lock","PUT"), ("/api/rules/reset","POST"), ("/api/syllabuses","PUT")}

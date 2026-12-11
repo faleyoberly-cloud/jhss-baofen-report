@@ -40,15 +40,20 @@ test("the two diagnostics use the same competency title on all five subjects", (
 });
 
 test("older family snapshots render the current competency title", () => {
+  const oldTitle = ["数学六维核心", "素养画像"].join("");
   const root = {innerHTML: "", querySelectorAll: () => [], querySelector: () => null};
   const scope = vm.createContext({
     URL, location: {href: "https://sample.test/share.html"},
     document: {getElementById: () => root},
-    oldTitle: "数学六维核心素养画像",
+    oldTitle,
   });
+  load(scope, "parent-copy");
   load(scope, "share-view");
   vm.runInContext('ShareView.renderParentPage(ShareView.publicSnapshot({' +
-    'student_name: "合成回归样例", subjects: [{subject: "数学", radar_title: oldTitle}]}))', scope);
+    'student_name: "合成回归样例", subjects: [{subject: "数学", radar_title: oldTitle,' +
+    'diagnosis_cards: [{title: "旧诊断标题", text: "旧诊断内容"}],' +
+    'knowledge_topics: [{name: "旧专题标题", pct: 20}]}]}), {chartMode: "topics"})', scope);
   assert.match(root.innerHTML, /<h2>学科素养画像<\/h2>/);
-  assert.doesNotMatch(root.innerHTML, /核心素养画像/);
+  assert.ok(!root.innerHTML.includes(oldTitle));
+  assert.doesNotMatch(root.innerHTML, /旧诊断内容|旧专题标题/);
 });

@@ -85,23 +85,7 @@
 .bp-radar-lbl { font-size: 11.5px; font-weight: 680; fill: #2f1b42; }
 .bp-radar-sub { font-size: 9.8px; font-weight: 650; }
 .bp-kt-name { font-size: 11.5px !important; font-weight: 650; fill: #2b1a3b !important; }
-.bp-kt-lvl { font-size: 10.5px !important; font-weight: 700; }
-.bp-kt-sub { font-size: 9.2px !important; fill: #6e637a !important; }
 .bp-kt-foot { margin-top: 4px !important; font-size: 9.5px; line-height: 1.45; color: #71667c; }
-.bp-weak-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-.bp-weak-card { padding: 7px 10px; border-radius: 6px; background: #faf8fc; border-left: 3px solid #6b4390; }
-.bp-weak-card.bp-p1 { border-left-color: #16704d; background: #f4fbf7; }
-.bp-weak-card.bp-p2 { border-left-color: #b17d27; background: #fdfaf2; }
-.bp-weak-card.bp-p3 { border-left-color: #9e3252; background: #fdf5f7; }
-.bp-weak-head { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; margin-bottom: 2px; }
-.bp-weak-head b { font-size: 11.5px; color: #2b1a3b; }
-.bp-weak-head small { margin-left: auto; font-size: 9px; color: #7d6890; font-weight: 600; }
-.bp-weak-path { font-size: 9.2px; color: #74697f; margin-bottom: 3px; }
-.bp-prio { font-size: 9.2px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: #4a246d; color: #fff; }
-.bp-weak-card.bp-p1 .bp-prio { background: #16704d; }
-.bp-weak-card.bp-p2 .bp-prio { background: #9c6a1b; }
-.bp-weak-card.bp-p3 .bp-prio { background: #9e3252; }
-.bp-weak-card p { font-size: 10.2px; line-height: 1.48; color: #4a3f54; margin-top: 2px; }
 .bp-tcard-path { font-size: 9.2px; color: #675e72; font-weight: 500; }
 .bp-parent-letter { background: linear-gradient(135deg, #fbf7ee, #f8f3fc); border-left: 3.5px solid #c69b4b; margin-bottom: 12px; }
 .bp-parent-letter p { line-height: 1.7; font-size: 11.5px; color: #392b45; }
@@ -124,7 +108,7 @@
 .bp-tcard p { font-size: 10.5px; line-height: 1.5; margin-top: 2px; color: #433a4c; }
 .bp-tcard-ans { color: #166540 !important; }
 
-/* V3.6.1 Duplex A4 Parent Report Layout (一张 A4 正反两面 · 舒展大气) */
+/* Parent report, duplex A4 */
 .bp-page.bp-page-duplex { padding: 11mm 13mm 14mm; }
 .bp-page.bp-page-duplex .bp-foot { inset: auto 13mm 5.5mm; }
 .bp-duplex .bp-cover-duplex { padding: 18px 26px 20px; border-radius: 2px; }
@@ -135,46 +119,64 @@
 .bp-duplex .bp-hero-line { display: flex; align-items: baseline; gap: 14px; margin-top: 4px; flex-wrap: wrap; }
 .bp-duplex .bp-hero-line h1 { margin: 0; font-size: 34px; line-height: 1.18; }
 .bp-duplex .bp-hero-line h2 { margin: 0; font-size: 20px; color: #f2dfb7; font-weight: 500; letter-spacing: .04em; }
-.bp-duplex .bp-metrics.bp-two { margin-top: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 13px 10px; gap: 12px; border-radius: 6px; }
-.bp-duplex .bp-metrics.bp-two .bp-metric { padding: 3px 16px; }
-.bp-duplex .bp-metrics.bp-two .bp-metric span { font-size: 11px; }
-.bp-duplex .bp-metrics.bp-two .bp-metric b { font-size: 28px; line-height: 1.28; }
-.bp-duplex .bp-metrics.bp-two .bp-metric small { font-size: 10.5px; }
-.bp-duplex .bp-duplex-risk { margin: 9px 0 0; padding: 8px 12px; font-size: 11px; line-height: 1.55; }
-.bp-duplex .bp-section { margin: 16px 0 9px; }
-.bp-duplex .bp-section h3 { font-size: 16.5px; padding-left: 8px; border-left-width: 3.5px; }
-.bp-duplex .bp-section small { font-size: 10px; }
-.bp-duplex .bp-duplex-charts { grid-template-columns: 0.94fr 1.06fr; column-gap: 18px; align-items: start; }
-.bp-duplex .bp-duplex-radar-col svg { max-height: 67mm; width: 100%; }
-.bp-duplex .bp-kt-foot { margin-top: 5px !important; font-size: 9.8px; line-height: 1.48; }
-.bp-duplex .bp-duplex-weak { gap: 10px; }
-.bp-duplex .bp-duplex-weak .bp-weak-card { padding: 9.5px 12px; border-radius: 7px; }
-.bp-duplex .bp-duplex-weak .bp-weak-head { margin-bottom: 3px; gap: 6px; }
-.bp-duplex .bp-duplex-weak .bp-weak-head b { font-size: 12.2px; }
-.bp-duplex .bp-duplex-weak .bp-weak-head small { font-size: 9.5px; }
-.bp-duplex .bp-duplex-weak .bp-weak-path { font-size: 9.8px; margin-bottom: 4px; }
-.bp-duplex .bp-duplex-weak .bp-weak-card p { font-size: 11px; line-height: 1.56; margin-top: 3px; }
-.bp-duplex-back { display: flex; flex-direction: column; min-height: 266mm; }
-.bp-duplex-back .bp-section { margin: 12px 0 7px; }
-.bp-duplex-runner { padding-bottom: 9px; margin-bottom: 2px; }
-.bp-duplex .bp-duplex-diag { gap: 8px 12px; }
-.bp-duplex .bp-duplex-diag > div { border-top: 2px solid #d9c8a5; background: #faf8fc; border-radius: 6px; padding: 9px 12px; }
-.bp-duplex .bp-duplex-diag b { font-size: 12px; margin-bottom: 3px; color: #3a1f52; }
-.bp-duplex .bp-duplex-diag p { font-size: 10.8px; line-height: 1.54; color: #3f3548; }
-.bp-duplex .bp-duplex-stage-table { font-size: 10.5px; line-height: 1.48; border-radius: 6px; overflow: hidden; }
-.bp-duplex .bp-duplex-stage-table :is(td,th):nth-child(1) { width: 16%; }
-.bp-duplex .bp-duplex-stage-table :is(td,th):nth-child(2) { width: 21%; }
-.bp-duplex .bp-duplex-stage-table :is(td,th):nth-child(3) { width: 37%; }
-.bp-duplex .bp-duplex-stage-table :is(td,th):nth-child(4) { width: 26%; }
-.bp-duplex .bp-duplex-stage-table thead th { background: #35203e; color: #fff; font-size: 10.2px; padding: 6.5px 7px; font-weight: 600; }
+.bp-score-pair { margin-top: 17px; display: grid; grid-template-columns: minmax(0,.84fr) minmax(0,1.16fr); gap: 13px; }
+.bp-score-pair .bp-metric { display: grid; align-content: center; min-height: 111px; gap: 5px; padding: 13px 21px; background: #f7f7f9; border: 1px solid #e7e5ea; border-radius: 7px; }
+.bp-score-pair .bp-metric span { font-size: 11.5px; font-weight: 650; }
+.bp-score-pair .bp-metric b { color: #18181b; font-family: inherit; font-size: 25px; font-weight: 600; line-height: 1.12; }
+.bp-score-pair .bp-metric small { color: #6e6675; font-size: 10.5px; }
+.bp-score-pair .bp-metric.is-accent { background: linear-gradient(113deg,#fdf8ee,#f6effd); border: 1.5px solid #c69b4b; box-shadow: 0 3px 9px #5c317d0d; }
+.bp-score-pair .is-accent span { color: #543968; }
+.bp-score-pair .is-accent b { color: #5b21b6; font-size: 40px; font-weight: 700; letter-spacing: -.035em; }
+.bp-score-pair.is-foundation .is-accent b { font-size: 27px; letter-spacing: 0; }
+.bp-duplex .bp-section { margin: 26px 0 15px; }
+.bp-duplex .bp-section h3 { font-size: 19px; padding-left: 9px; border-left-width: 2px; }
+.bp-duplex .bp-section small { font-size: 11px; }
+.bp-parent-chart { min-height: 307px; display: flow-root; }
+.bp-radar-body { display: grid; grid-template-columns: minmax(0,.41fr) minmax(0,.59fr); align-items: center; gap: 18px; min-height: 220px; }
+.bp-radar-panel svg { width: 100%; height: auto; display: block; }
+.bp-radar-panel .bp-radar-lbl { font-size: 12.5px; }
+.bp-axis-list { margin: 0; padding: 0; list-style: none; }
+.bp-axis-list li { display: flex; align-items: center; gap: 7px; padding: 9px 0; border-bottom: 1px solid #eee8ef; min-height: 36px; font-size: 11px; }
+.bp-axis-list li:last-child { border-bottom: 0; }
+.bp-axis-list i { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: var(--tone); }
+.bp-axis-list b { font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+.bp-axis-list small { font-size: 9.5px; font-weight: 650; color: var(--tone); white-space: nowrap; padding: 1px 4px; border-radius: 2px; background: #f7f4f8; }
+.bp-axis-list span { color: #645a69; white-space: nowrap; }
+.bp-duplex p.bp-chart-foot { border-top: 1px solid #e6dde9; padding-top: 10px; margin-top: 10px; display: flex; gap: 19px; color: #6b6175; font-size: 10.5px; }
+.bp-chart-foot b { color: #502e62; margin-right: 4px; }
+.bp-prescriptions { display: flow-root; }
+.bp-recipe { --priority: #604083; display: grid; grid-template-columns: 83px minmax(0, 1fr); gap: 17px; padding: 13px 0 14px; border-top: 1px solid #e6dde9; }
+.bp-recipe.bp-p1 { --priority: #16704d; }
+.bp-recipe.bp-p2 { --priority: #876135; }
+.bp-recipe.bp-p3 { --priority: #9e3252; }
+.bp-recipe-priority { border-left: 2px solid var(--priority); padding: 0 0 0 11px; align-self: start; color: var(--priority); }
+.bp-recipe-priority b { display: block; margin-bottom: 5px; font: 30px/.98 Georgia,serif; }
+.bp-recipe-priority small { font-size: 10px; font-weight: 600; }
+.bp-recipe-body header { display: flex; align-items: baseline; justify-content: space-between; gap: 13px; }
+.bp-recipe-body h4 { margin: 0; color: #332040; font-size: 14.4px; }
+.bp-recipe-body small,.bp-recipe-path { font-size: 10px; color: #716778; }
+.bp-recipe-body small { text-align: right; }
+.bp-recipe-path { margin: 1px 0 4px; }
+.bp-recipe-body p { line-height: 1.6; font-size: 12px; color: #463b4f; }
+.bp-recipe-body p strong { display: inline-block; margin-right: 9px; color: #47285e; font-weight: 650; }
+.bp-duplex-back { display: flex; flex-direction: column; min-height: 264mm; }
+.bp-duplex-runner { padding-bottom: 12px; }
+.bp-duplex .bp-duplex-stage-table { flex: 1 0 auto; font-size: 11.3px; line-height: 1.52; border-radius: 4px; overflow: hidden; }
+.bp-duplex .bp-duplex-stage-table :is(td,th):nth-child(1) { width: 14%; }
+.bp-duplex .bp-duplex-stage-table :is(td,th):nth-child(2) { width: 28%; }
+.bp-duplex .bp-duplex-stage-table :is(td,th):nth-child(3) { width: 35%; }
+.bp-duplex .bp-duplex-stage-table :is(td,th):nth-child(4) { width: 23%; }
+.bp-duplex .bp-duplex-stage-table thead th { background: #35203e; color: #fff; font-size: 11px; padding: 10px 9px; font-weight: 600; }
 .bp-duplex .bp-duplex-stage-table tbody th,
-.bp-duplex .bp-duplex-stage-table tbody td { padding: 6.5px 7px; border-bottom: 1px solid #e6dfe9; color: #34293d; }
+.bp-duplex .bp-duplex-stage-table tbody td { padding: 11px 9px; border-bottom: 1px solid #e6dfe9; color: #34293d; }
+.bp-duplex-stage-table .bp-stage-copy { white-space: pre-line; }
+.bp-duplex-stage-table .bp-stage-term-start { border-top: 1.5px solid #c69b4b; }
 .bp-duplex .bp-duplex-stage-table tbody tr:nth-child(even) { background: #faf8fc; }
 .bp-duplex .bp-duplex-stage-table tbody th b { display: block; color: #2b1a3b; font-weight: 650; }
 .bp-duplex .bp-duplex-stage-table tbody th small { color: #7e7189; font-size: 9.2px; margin-top: 1px; }
-.bp-duplex .bp-duplex-stage-table .bp-stage-focus strong { color: #441e6b; font-weight: 650; }
-.bp-duplex .bp-duplex-stage-table .bp-stage-habit { color: #5b5065; }
-.bp-duplex .bp-syllabus-note { margin-top: 10px; padding: 7.5px 11px; background: #fbf8f1; border-left: 2.5px solid #c69b4b; border-radius: 4px; font-size: 10.6px; line-height: 1.58; color: #5b4a36; }
+.bp-duplex .bp-duplex-stage-table .bp-stage-focus strong { display: inline-block; background: #f4eefb; border-left: 2px solid #6d3aa8; padding: 1.5px 6px; margin: 1.5px 0; border-radius: 3px; color: #441e6b; font-size: 11.7px; font-weight: 700; }
+.bp-duplex .bp-duplex-stage-table .bp-stage-habit { color: #6b6175; font-size: 10px; }
+.bp-duplex .bp-syllabus-note { margin-top: 16px; padding: 10px 12px; background: #fbf8f1; border-left: 2px solid #c69b4b; border-radius: 3px; font-size: 10.8px; line-height: 1.6; color: #5b4a36; }
 .bp-duplex .bp-duplex-note { margin-top: 12px; padding: 10px 13px; border-radius: 6px; }
 .bp-duplex .bp-duplex-note b { font-size: 12px; }
 .bp-duplex .bp-duplex-note p { font-size: 11px; line-height: 1.58; margin-top: 3px; }

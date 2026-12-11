@@ -193,6 +193,8 @@ class MiddlePlatformContract(unittest.TestCase):
         path.write_text(json.dumps(saved));self.assertEqual(self.client.get(url,params={"id":token}).status_code,410)
         shell=self.client.get("/?share="+token)
         self.assertEqual(shell.status_code,200);self.assertIn("share-boot.js",shell.text);self.assertNotIn("offline_runtime",shell.text)
+        self.assertIn("parent-copy.js",shell.text)
+        self.assertEqual(self.client.get("/static/parent-copy.js").status_code,200)
         self.assertFalse((self.runtime/"workspace-v2.sqlite3").exists())
         with patch.dict(os.environ,{"JHSS_SHARE_BASE_URL":"https://family.example.test/baofen"}):
             self.assertTrue(self.client.post(url,json=payload,headers=self.staff).json()["url"].startswith("https://family.example.test/baofen/share.html?share="))

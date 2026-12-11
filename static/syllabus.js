@@ -309,5 +309,62 @@ const Syllabus = (() => {
     return {grade,tier,terms,lessons,stages,targets:targets.slice(0,6),diagnosis:diagnose(row,terms,lessons,targets),
       highlighted,assessmentCount:lessons.filter(l=>l.checkpoint).length};
   }
-  return {parseWorkbook,templateGrid,recommendTier,makePlan,questionRefs};
+  function parentStages(plan, subject, habit) {
+    const stagesBySeason = new Map();
+    for (const stage of plan.stages || []) {
+      const termStages = stagesBySeason.get(stage.season) || [];
+      const numbers = String(stage.range || "").match(/\d+/g)?.map(Number) || [];
+      termStages.push({ ...stage, first: numbers[0], last: numbers.at(-1) });
+      stagesBySeason.set(stage.season, termStages);
+    }
+
+    // The official lesson's phase takes priority over range hints, which may use year-wide numbering.
+    const groups = [];
+    for (const lesson of plan.lessons || []) {
+      const candidates = stagesBySeason.get(lesson.season) || [];
+      const stage = candidates.find(entry => entry.name === lesson.stage)
+        || candidates.find(entry => lesson.number >= entry.first && lesson.number <= entry.last);
+      const name = stage?.name || lesson.stage || "";
+      const previous = groups.at(-1);
+      if (previous?.season === lesson.season && previous.name === name && previous.stage === stage) {
+        previous.lessons.push(lesson);
+      } else {
+        groups.push({ season: lesson.season, stage, name, lessons: [lesson] });
+      }
+    }
+
+    const renderedStages = new Set();
+    const rows = [];
+    for (const group of groups) {
+      const { season, stage, name, lessons } = group;
+      const groupSize = Math.ceil(lessons.length / Math.ceil(lessons.length / 4));
+      for (let offset = 0; offset < lessons.length; offset += groupSize) {
+        const block = lessons.slice(offset, offset + groupSize);
+        const first = block[0].number, last = block.at(-1).number;
+        const range = `${season}第 ${first}${first === last ? "" : `～${last}`} 讲`;
+        const modules = block.map(lesson => `${lesson.number}｜${lesson.title}`).join("\n");
+        const goals = block.flatMap(lesson => {
+          const main = lesson.goals?.find(goal => typeof goal === "string" && goal.trim());
+          return main ? [`${lesson.number}｜${main.trim().replace(/^\d+\s*[、.．）)]\s*/, "")}`] : [];
+        });
+        if (stage?.goal && !renderedStages.has(stage)) {
+          goals.push(`阶段目标 · ${stage.goal}`);
+          renderedStages.add(stage);
+        }
+        const focus = block.flatMap(lesson => {
+          const question = lesson.linked?.[0];
+          if (!question) return [];
+          const node = typeof KnowledgeDiagnosis !== "undefined"
+            ? KnowledgeDiagnosis.parseTag(subject, question.tag, question.section)
+            : { l2: question.section, shortLeaf: String(question.tag || "").split(/[｜|]/).filter(Boolean).at(-1) };
+          const topic = question.score_mode === "weighted_parent" ? node.l2 : node.shortLeaf;
+          return [`${lesson.label} · ${topic || lesson.title}`];
+        });
+        rows.push({ season, range, name, modules, goal: goals.join("\n"), habit, focus });
+      }
+    }
+    return rows;
+  }
+
+  return {parseWorkbook,templateGrid,recommendTier,makePlan,questionRefs,parentStages};
 })();

@@ -14,10 +14,10 @@ const root = path.resolve(__dirname, '..');
 const output = process.argv[2] ? path.resolve(process.argv[2]) : fs.mkdtempSync(path.join(os.tmpdir(), 'jh-reports-'));
 const readAsset = name => fs.readFileSync(path.join(root, 'static', name));
 const readCurriculum = name => JSON.parse(fs.readFileSync(path.join(root, 'data', `${name}.json`)));
-const shellScripts = ['scoring.js', 'syllabus.js', 'knowledge-diagnosis.js', 'expert-copy.js', 'qr.js',
+const shellScripts = ['scoring.js', 'syllabus.js', 'knowledge-diagnosis.js', 'parent-copy.js', 'expert-copy.js', 'qr.js',
   'pdf-export.js', 'plan-print.js', 'share-view.js', 'plan.js'];
 const shellStyles = ['styles.css', 'plan.css', 'plan-ui.css', 'share-view.css'];
-const familyAssets = ['share-view.css', 'plan-print.js', 'share-view.js', 'share-boot.js', 'pdf-export.js', 'logo-dark.png'];
+const familyAssets = ['share-view.css', 'parent-copy.js', 'plan-print.js', 'share-view.js', 'share-boot.js', 'pdf-export.js', 'logo-dark.png'];
 const testAssets = new Set([...shellScripts, ...shellStyles, ...familyAssets, 'logo-light.png']);
 const token = 'jh00000000000000000000000000000001';
 const identityOptions = {strictIdentity: true, preferCurrent: true};
@@ -170,7 +170,11 @@ async function checkFamilyPage(page, url, prefix, capture) {
   page.on('request', requests);
   try {
     await page.goto(url);
-    await page.locator('.ps-radar-wrap svg').waitFor();
+    await page.locator('.ps-chart-card[data-chart-mode=radar]').waitFor();
+    assert.equal(await page.locator('.ps-chart-card').count(), 1);
+    assert.equal(await page.locator('.ps-radar-wrap svg').count(), 1);
+    assert.equal(await page.locator('.ps-diagnosis, .ps-topic-grid').count(), 0);
+    assert.equal(await page.locator('.ps-stage-item').count(), 6);
     const cards = await page.locator('.ps-card').count();
     const width = await page.evaluate(() => ({viewport: innerWidth, document: document.documentElement.scrollWidth,
       overflow: [...document.querySelectorAll('.ps-card')].some(e => e.getBoundingClientRect().right > innerWidth + 1)}));
@@ -225,6 +229,28 @@ async function checkOffline(page, data) {
   }
 }
 
+async function checkPhysicsSyllabus(page) {
+  const expected = await page.evaluate(async opts => {
+    await PlanStudio.open('other', 's2', opts);
+    const {paper, cohort: {results: [row]}} = records.get('other');
+    return Syllabus.makePlan(STATE.bootstrap.syllabuses, paper, row).lessons.map(lesson => lesson.title);
+  }, identityOptions);
+  const status = await page.locator('#planStudio [role=status]').innerText();
+  assert(status.includes('2 页'), status);
+  const frame = page.frameLocator('.studio-proof iframe');
+  await frame.locator('.bp-duplex-stage-table').waitFor({state: 'attached', timeout: 5000});
+  assert.equal(await frame.locator('.bp-page').count(), 2);
+  assert.equal(await frame.locator('.bp-duplex-stage-table thead th').count(), 4);
+  const stages = await frame.locator('.bp-duplex-stage-table tbody tr').count();
+  assert(stages >= 6);
+  const text = await frame.locator('.bp-duplex-stage-table tbody').innerText();
+  for (const title of expected) assert(text.includes(title), title);
+  const pdfBytes = await download(page, '[data-action=print-parent]', 'parent-physics.pdf');
+  const pdf = fs.readFileSync(path.join(output, 'parent-physics.pdf'), 'latin1');
+  assert.equal((pdf.match(/\/Type\s*\/Page\b/g) || []).length, 2);
+  return {stages, lessons: expected.length, pdfBytes};
+}
+
 async function main() {
   fs.mkdirSync(output, {recursive: true});
   const data = contextData();
@@ -247,6 +273,14 @@ async function main() {
     await openReport(page);
     assert.deepEqual(await page.evaluate(() => loaded), ['source']);
     assert.equal(await page.locator('[data-record] option').count(), 1);
+    const preview = page.frameLocator('.studio-proof iframe');
+    await preview.locator('.bp-parent-chart[data-chart-mode=radar] svg').waitFor();
+    assert.equal(await page.locator('select[data-chart-mode]').count(), 0);
+    assert.equal(await preview.locator('.bp-parent-chart svg').count(), 1);
+    assert.equal(await preview.locator('.bp-recipe').count(), 3);
+    assert.equal(await preview.locator('.bp-parent-diagnosis, .bp-topic-track').count(), 0);
+    assert.equal(await preview.locator('.bp-duplex-stage-table thead th').count(), 4);
+    assert.equal(await preview.locator('.bp-duplex-stage-table tbody tr').count(), 6);
     const primary = await checkPrintedEditions(page);
     await page.locator('[data-action=share]').click();
     await page.locator('#shareUrlInput').waitFor();
@@ -258,14 +292,19 @@ async function main() {
     await mobile.setViewportSize({width: 390, height: 844});
     const h5 = {
       mounted: await checkFamilyPage(mobile, url, '/baofen', true),
-      root: await checkFamilyPage(mobile, `${origin}/share?share=${token}`, '', false)
+      root: await checkFamilyPage(mobile, `${origin}/share?share=${token}`, '', false),
+      legacyChartParameter: await checkFamilyPage(mobile, `${url}&chartMode=topics`, '/baofen', false)
     };
     await page.locator('.share-modal [data-close]').click();
     const strictIdentity = await checkIdentity(page);
+    const physicsPage = await ctx.newPage();
+    await physicsPage.goto(`${origin}/baofen/`);
+    const detailedPhysics = await checkPhysicsSyllabus(physicsPage);
+    await physicsPage.close();
     const offline = await checkOffline(page, data);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
-    const result = {synthetic: true, browser: browser.version(), primary, h5, strictIdentity, offline, javascriptErrors: 0, externalRequests: 0};
+    const result = {synthetic: true, browser: browser.version(), primary, h5, strictIdentity, detailedPhysics, offline, javascriptErrors: 0, externalRequests: 0};
     fs.writeFileSync(path.join(output, 'report-evidence.json'), JSON.stringify(result, null, 2));
     console.log(`合成报告验收通过，证据位于 ${output}`);
   } finally {
