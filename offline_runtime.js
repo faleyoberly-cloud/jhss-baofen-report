@@ -16,7 +16,7 @@
   // High-speed in-memory evaluation caches (invalidated automatically when DB.version advances)
   let _cohortCacheVer = -1;
   const _cohortCache = new Map();
-  let _bootstrapCache = null; // { version, shared, protected, leader_locked, data }
+  let _bootstrapCache = null; // { version, shared, leader_locked, data }
   const hosted = ["https:","http:"].includes(location.protocol);
 
   function invalidateEvalCache() {
@@ -117,7 +117,7 @@
   const TAGS = window.__OFFLINE_DB__.tags;
   const CLOUD = {enabled: false, checked: false, unavailable: false, lastError: null, lastPullAt: 0};
   const isShared = () => Boolean(hosted || DB.cloudBound || CLOUD.enabled || CLOUD.unavailable);
-  const isProtected = () => Boolean(isShared() ? DB.protected : DB.security);
+
   function updateCloudStatusUI() {
     const connected = CLOUD.enabled && !CLOUD.unavailable;
     const label = connected ? "云端已同步" : CLOUD.lastError?.status === 401 ? "云端需要登录" : isShared() ? "云端连接中断" : cacheError ? "本机只读" : "本机保存";
@@ -340,11 +340,8 @@
       if (!await pullFromCloud()) return;
     } else {
       if (!confirm("恢复内置试卷与学生记录？本机录入的数据将被替换。")) return;
-      const guard = await Management.passcodeHeaders();
-      if (guard === null) return;
       try {
-        await commitMutation({action: "replace_all", db: seedData(), base_version: DB.version,
-          passcode: decodeURIComponent(guard["X-Baofen-Passcode"] || "")});
+        await commitMutation({action: "replace_all", db: seedData(), base_version: DB.version});
       } catch (err) { toast(err.message); return; }
       location.reload();
       return;
@@ -1150,9 +1147,8 @@
         if (!CLOUD.checked) await pullFromCloud(false);
         updateCloudStatusUI();
         const sharedFlag = isShared();
-        const protFlag = isProtected();
         const lockFlag = Boolean(DB.leader_locked);
-        if (_bootstrapCache && _bootstrapCache.version === DB.version && _bootstrapCache.shared === sharedFlag && _bootstrapCache.protected === protFlag && _bootstrapCache.leader_locked === lockFlag) {
+        if (_bootstrapCache && _bootstrapCache.version === DB.version && _bootstrapCache.shared === sharedFlag && _bootstrapCache.leader_locked === lockFlag) {
           return jsonResp(_bootstrapCache.data);
         }
         const paperSummaries = [];
@@ -1202,7 +1198,7 @@
         });
         const payload = {
           syllabuses: DB.syllabuses,
-          protected: protFlag,
+          protected: false,
           leader_locked: lockFlag,
           state_version: DB.version,
           storage: sharedFlag ? "cloud" : "offline",
@@ -1215,11 +1211,10 @@
           mp_config: DB.mp_config || BaofenStateModel.defaultMpConfig(),
           mp_sync_logs: (DB.mp_sync_logs || []).slice(0, 20),
         };
-        _bootstrapCache = { version: DB.version, shared: sharedFlag, protected: protFlag, leader_locked: lockFlag, data: payload };
+        _bootstrapCache = { version: DB.version, shared: sharedFlag, leader_locked: lockFlag, data: payload };
         return jsonResp(payload);
       }
 
-      const passcode = decodeURIComponent(new Headers(init.headers || {}).get("X-Baofen-Passcode") || "");
       const expected = new Headers(init.headers || {}).get("X-Baofen-Version");
       const versionGuard = expected == null ? {} : {base_version: Number(expected)};
       if (path === "/api/management/backup" && method === "GET") {
@@ -1236,20 +1231,15 @@
         const b = JSON.parse(init.body);
         if (b.backup?.format !== "jhss-baofen" || b.backup.schema !== 2) return jsonResp({detail: "不支持的备份格式"}, 400);
         BaofenStateModel.migrateEnglish(b.backup.db.papers, window.__OFFLINE_DB__.papers);
-        await commitMutation({action: "replace_all", db: b.backup.db, base_version: b.base_version, passcode});
+        await commitMutation({action: "replace_all", db: b.backup.db, base_version: b.base_version});
         return jsonResp({ok: true});
-      }
-      if (path === "/api/management/security" && method === "PUT") {
-        const {enabled, new_passcode} = JSON.parse(init.body);
-        await commitMutation({action: "set_security", enabled, new_passcode, passcode, ...versionGuard});
-        return jsonResp({protected: isProtected()});
       }
       const managed = path.match(/^\/api\/papers\/([^/]+)$/);
       if (managed && ["PATCH", "DELETE"].includes(method)) {
         const pid = decodeURIComponent(managed[1]);
         const action = method === "PATCH" ? "rename_paper" : "delete_paper";
         const name = method === "PATCH" ? JSON.parse(init.body).name : undefined;
-        await commitMutation({action, paper_id: pid, name, passcode, ...versionGuard});
+        await commitMutation({action, paper_id: pid, name, ...versionGuard});
         return jsonResp({ok: true});
       }
       // GET /api/papers/{id}
@@ -1538,14 +1528,14 @@
       // PUT /api/rules
       if (method === "PUT" && path === "/api/rules") {
         const leaderCode = decodeURIComponent(new Headers(init.headers || {}).get("X-Leader-Code") || "");
-        await commitMutation({action: "update_rules", rules: JSON.parse(init.body), passcode, leader_code: leaderCode, ...versionGuard});
+        await commitMutation({action: "update_rules", rules: JSON.parse(init.body), leader_code: leaderCode, ...versionGuard});
         return jsonResp({ status: "ok", rules: DB.rules });
       }
 
       // POST /api/rules/reset
       if (method === "POST" && path === "/api/rules/reset") {
         const leaderCode = decodeURIComponent(new Headers(init.headers || {}).get("X-Leader-Code") || "");
-        await commitMutation({action: "update_rules", rules: {...deepClone(DEFAULT_RULES), "语文":DB.rules["语文"]}, passcode, leader_code: leaderCode, ...versionGuard});
+        await commitMutation({action: "update_rules", rules: {...deepClone(DEFAULT_RULES), "语文":DB.rules["语文"]}, leader_code: leaderCode, ...versionGuard});
         return jsonResp({ status: "ok", rules: DB.rules });
       }
 

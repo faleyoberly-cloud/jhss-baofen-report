@@ -579,7 +579,7 @@ async function readFullDb(store, attempt = 0) {
         if (e.syllabuses?.length) db.syllabuses = mergeSyllabuses(db.syllabuses, e.syllabuses);
         for (const p of e.papers) { db.papers.push(p); db.students[p.id] = e.students[p.id]; }
         break;
-      case "set_security": db.security = e.security; break;
+      case "set_security": break; // Ignore legacy journal entries.
       case "set_leader_lock": db.leader_locked = Boolean(e.leader_locked); break;
       case "mp_log_skip": if(e.log_entry){db.mp_sync_logs=[e.log_entry,...(db.mp_sync_logs||[])].slice(0,50);} break;
       case "set_mp_config": db.mp_config = e.mp_config; break;

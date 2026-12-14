@@ -7,7 +7,6 @@ import asyncio
 import contextvars
 from concurrent.futures import ThreadPoolExecutor
 import ipaddress
-import hashlib
 import hmac
 import math
 import secrets
@@ -21,7 +20,7 @@ import os
 import re
 import time
 from typing import Dict, List, Any, Optional
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, urlsplit
 
 import syllabus_data
 import question_tree
@@ -104,7 +103,7 @@ def _initial_state():
     except FileNotFoundError:
         pass
     state = {"papers": papers, "students": students,
-            "rules": _read_json("rules.json"), "version": 1, "security": None, "syllabuses":_read_json("syllabuses.json")}
+            "rules": _read_json("rules.json"), "version": 1, "syllabuses":_read_json("syllabuses.json")}
     mp_sync.ensure_mp_state(state)
     _calibrate_once(state)
     return state
@@ -288,17 +287,6 @@ def _require(value, message, status=400):
         raise HTTPException(status_code=status, detail=message)
 
 
-def _derive(passcode, salt):
-    return hashlib.pbkdf2_hmac("sha256", passcode.encode("utf-8"), bytes.fromhex(salt), 100000).hex()
-
-
-def _guard(request):
-    security = _state().get("security")
-    if security:
-        passcode = unquote(request.headers.get("X-Baofen-Passcode", ""))
-        _require(passcode and hmac.compare_digest(_derive(passcode, security["salt"]), security["hash"]), "教研修改口令不正确", 403)
-
-
 def _version(request):
     expected = request.headers.get("X-Baofen-Version")
     if expected is not None:
@@ -436,27 +424,11 @@ def api_backup():
 
 @app.post("/api/management/restore")
 def api_restore(payload: Dict[str, Any], request: Request):
-    _guard(request)
     _require(type(payload.get("base_version")) is int and payload["base_version"] == _state()["version"], "数据已更新，请刷新后重新确认", 409)
     restored = _validate_backup(payload.get("backup"))
     question_tree.migrate_english(restored["papers"], _read_json("papers.json"))
     _state().update(restored)
     return {"ok": True}
-
-
-@app.put("/api/management/security")
-def api_security(payload: Dict[str, Any], request: Request):
-    _guard(request)
-    _version(request)
-    _require(type(payload.get("enabled")) is bool, "缺少口令开关设置")
-    security = None
-    if payload["enabled"]:
-        new = payload.get("new_passcode")
-        _require(_text(new), "新口令不能为空")
-        salt = secrets.token_hex(16)
-        security = {"salt": salt, "hash": _derive(new, salt)}
-    _state()["security"] = security
-    return {"protected": bool(security)}
 
 
 @app.patch("/api/papers/{paper_id}")
@@ -472,7 +444,6 @@ def api_rename_paper(paper_id: str, payload: Dict[str, Any], request: Request):
 @app.delete("/api/papers/{paper_id}")
 def api_delete_paper(paper_id: str, request: Request):
     get_paper_or_404(paper_id)
-    _guard(request)
     _version(request)
     _require(paper_id not in _OFFICIAL, "内置试卷受保护", 403)
     save_papers([p for p in load_papers() if p["id"] != paper_id])
@@ -595,7 +566,7 @@ def api_bootstrap():
     mp_cfg, mp_logs = mp_sync.ensure_mp_state(_state())
     return {
         "papers": paper_summaries,
-        "protected": bool(_state().get("security")),
+        "protected": False,
         "leader_locked": bool(_state().get("leader_locked")),
         "state_version": _state()["version"],
         "syllabuses": _state()["syllabuses"],
@@ -1145,7 +1116,6 @@ def _check_leader_lock(request: Request):
 
 @app.put("/api/rules/lock")
 def api_set_leader_lock(payload: Dict[str, Any], request: Request):
-    _guard(request)
     _version(request)
     locked = payload.get("locked")
     _require(type(locked) is bool,"锁定状态须为布尔值")
@@ -1155,7 +1125,6 @@ def api_set_leader_lock(payload: Dict[str, Any], request: Request):
 
 @app.put("/api/rules")
 def api_save_rules(rules: Dict[str, Any], request: Request):
-    _guard(request)
     _version(request)
     _check_leader_lock(request)
     _validate_rule_change(rules)
@@ -1165,7 +1134,6 @@ def api_save_rules(rules: Dict[str, Any], request: Request):
 
 @app.post("/api/rules/reset")
 def api_reset_rules(request: Request):
-    _guard(request)
     _version(request)
     _check_leader_lock(request)
     rules = copy.deepcopy(DEFAULT_RULES)

@@ -73,10 +73,7 @@ const Management = (() => {
     const origin = {cloud: "云端", offline: "本机", server: "本地服务"}[data.storage] || "本机";
     return `<section class="card management-panel">
       <div class="card-header"><h2 class="card-title">教研管理</h2></div>
-      <div class="management-row"><div><strong>教研修改口令</strong><p class="text-sub">修改回收比例、删除试卷或恢复备份时验证。</p></div>
-        <button type="button" class="btn btn-sm" role="switch" aria-checked="${Boolean(data.protected)}" onclick="Management.toggle()">
-          ${data.protected ? "已开启" : "已关闭"}</button></div>
-      <div class="management-row"><div><strong>全量数据备份</strong><p class="text-sub">保存试卷、学生和规则。恢复后沿用当前口令设置。</p></div>
+      <div class="management-row"><div><strong>全量数据备份</strong><p class="text-sub">保存试卷、学生和规则。</p></div>
         <div class="management-actions"><button class="btn btn-sm" onclick="Management.backup()">导出${origin}备份 (.json)</button>
         <button type="button" class="btn btn-sm" onclick="this.nextElementSibling.click()">从备份恢复</button><input type="file" accept=".json,application/json" hidden onchange="Management.restore(this)"></div></div>
       <div class="management-row"><strong>自定义与中台同步试卷</strong><span class="text-sub">${papers.length} 套</span></div>
@@ -85,36 +82,26 @@ const Management = (() => {
         <button class="btn btn-sm" data-paper="${esc(p.id)}" onclick="Management.remove(this.dataset.paper)">删除</button></div></div>`).join("")}
       </section>` + mpPanel(data);
   }
-  function inputDialog(title, label, value = "", secret = false, repeat = false) {
+  function inputDialog(title, label, value = "") {
     return new Promise(resolve => {
       const dlg = document.createElement("dialog");
       dlg.className = "management-dialog";
       dlg.setAttribute("aria-label", title);
       dlg.innerHTML = `<form><h2 class="card-title"></h2><label></label><input class="input" required autofocus>
-        ${repeat ? '<label>再次输入新口令</label><input class="input" type="password" required autocomplete="new-password">' : ""}
         <div class="management-actions"><button type="button" class="btn">取消</button><button class="btn btn-primary" type="submit">确认</button></div></form>`;
       const form = dlg.querySelector("form");
-      const [first, again] = dlg.querySelectorAll("input");
+      const first = dlg.querySelector("input");
       form.querySelector("h2").textContent = title;
       form.querySelector("label").textContent = label;
       first.id = "management-input";
       form.querySelector("label").htmlFor = first.id;
-      first.type = secret ? "password" : "text";
-      first.autocomplete = repeat ? "new-password" : secret ? "current-password" : "off";
+      first.type = "text";
+      first.autocomplete = "off";
       first.value = value;
-      if (again) {
-        again.id = "management-repeat";
-        form.querySelectorAll("label")[1].htmlFor = again.id;
-        again.oninput = () => again.setCustomValidity("");
-        first.oninput = () => again.setCustomValidity("");
-      }
       let result = null;
       form.onsubmit = event => {
         event.preventDefault();
         if (!first.value.trim()) return;
-        if (again && again.value !== first.value) {
-          again.setCustomValidity("两次输入的口令不同"); again.reportValidity(); return;
-        }
         result = first.value;
         dlg.close();
       };
@@ -126,21 +113,14 @@ const Management = (() => {
       first.select();
     });
   }
-  async function passcodeHeaders() {
-    if (!status().protected) return {};
-    const pass = await inputDialog("验证教研修改口令", "当前口令", "", true);
-    return pass === null ? null : {"X-Baofen-Passcode": encodeURIComponent(pass)};
-  }
   async function ruleRequest(url, init) {
-    const headers = await passcodeHeaders();
-    if (headers === null) return new Response(JSON.stringify({detail: "已取消"}), {status: 400});
-    return fetch(url, {...init, headers: {...init.headers, ...headers, ...versionHeader()}});
+    return fetch(url, {...init, headers: {...init.headers, ...versionHeader()}});
   }
-  async function mutate(url, method, payload, guard = false) {
+  async function mutate(url, method, payload) {
     try {
       const init = {method, headers: {"Content-Type": "application/json", ...versionHeader()}};
       if (payload) init.body = JSON.stringify(payload);
-      const res = guard ? await ruleRequest(url, init) : await fetch(url, init);
+      const res = await fetch(url, init);
       if (!res.ok) throw new Error((await res.json()).detail || "保存失败");
       STATE.paperCache = {};
       STATE.sandboxResult = null;
@@ -149,12 +129,6 @@ const Management = (() => {
       renderCurrentView();
       return true;
     } catch (err) { toast(err.message); return false; }
-  }
-  async function toggle() {
-    const enabled = !status().protected;
-    const new_passcode = enabled ? await inputDialog("开启教研修改口令", "新口令", "", true, true) : null;
-    if (enabled && new_passcode === null) return;
-    if (await mutate("/api/management/security", "PUT", {enabled, new_passcode}, true)) toast(enabled ? "教研修改口令已开启" : "教研修改口令已关闭");
   }
   async function rename(id) {
     const p = status().papers.find(p => p.id === id);
@@ -165,7 +139,7 @@ const Management = (() => {
   async function remove(id) {
     const p = status().papers.find(p => p.id === id);
     if (!confirm(`删除「${p.name}」及其 ${p.student_count} 名学生的成绩？此操作无法撤销。`)) return;
-    if (await mutate("/api/papers/" + encodeURIComponent(id), "DELETE", null, true)) toast("自定义试卷已删除");
+    if (await mutate("/api/papers/" + encodeURIComponent(id), "DELETE", null)) toast("自定义试卷已删除");
   }
   async function backup() {
     try {
@@ -188,7 +162,7 @@ const Management = (() => {
       if (b.format !== "jhss-baofen" || b.schema !== 2 || !Array.isArray(b.db?.papers) || !b.db.students) throw new Error("请选择本系统导出的全量 JSON 备份");
       const count = Object.values(b.db.students).reduce((n,list) => n + list.length, 0);
       if (!confirm(`以「${file.name}」中的 ${b.db.papers.length} 套试卷、${count} 条学生记录及规则替换当前全部数据？`)) return;
-      if (await mutate("/api/management/restore", "POST", {backup: b, base_version: status().state_version}, true)) toast("备份已恢复");
+      if (await mutate("/api/management/restore", "POST", {backup: b, base_version: status().state_version})) toast("备份已恢复");
     } catch (err) { toast(err instanceof SyntaxError ? "文件不是有效的 JSON 备份" : err.message); }
   }
   function addCustomMonth() {
@@ -230,5 +204,5 @@ const Management = (() => {
     }
   }
 
-  return {panel, ruleRequest, passcodeHeaders, toggle, rename, remove, backup, restore, addCustomMonth, saveMpConfig};
+  return {panel, ruleRequest, rename, remove, backup, restore, addCustomMonth, saveMpConfig};
 })();

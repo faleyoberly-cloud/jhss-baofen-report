@@ -553,18 +553,6 @@ const BaofenStateModel = (() => {
     if ("rules_calibration_version" in db) check([1, rulesCalibrationVersion].includes(db.rules_calibration_version), "不支持的系数迁移标记");
     return {papers: db.papers, students: db.students, rules: db.rules, ...("mp_config" in db?{mp_config:patchConfig(defaultMpConfig(),db.mp_config)}:{}), ...("rules_calibration_version" in db ? {rules_calibration_version:db.rules_calibration_version} : {}), ...(db.syllabuses === undefined ? {} : {syllabuses:validateSyllabuses(db.syllabuses)})};
   }
-  const hex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
-  async function derive(passcode, salt) {
-    check(globalThis.crypto?.subtle, "当前浏览器环境不支持保存口令，请使用 HTTPS、本机服务或离线文件");
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(passcode), "PBKDF2", false, ["deriveBits"]);
-    const saltBytes = Uint8Array.from(salt.match(/../g), b => parseInt(b, 16));
-    return hex(await crypto.subtle.deriveBits({name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations: 100000}, key, 256));
-  }
-  async function authorize(db, passcode) {
-    if (!db.security) return;
-    check(typeof passcode === "string" && passcode && (await derive(passcode, db.security.salt)) === db.security.hash, "教研修改口令不正确", 403);
-  }
-
   // Events contain only the validated mutation. Request credentials never enter the journal or backup.
   function sameJson(a, b) {
     if (a === b) return true;
@@ -604,7 +592,6 @@ function patchConfig(current,patch) {
 }
   async function prepare(db, body) {
     const {action, paper_id: pid} = body;
-    if (["update_rules", "delete_paper", "set_security", "replace_all"].includes(action)) await authorize(db, body.passcode);
     if (body.base_version != null) check(body.base_version === db.version, "数据已更新，请刷新后重新确认", 409);
     if (action === "upsert_syllabuses") {
       check(Number.isSafeInteger(body.base_version), "请刷新后重新预览大纲", 409);
@@ -617,16 +604,6 @@ function patchConfig(current,patch) {
       const existing=db.papers.find(p=>p.id==="summer_2026_english" && p.sub_questions_version);
       if(existing)migrateEnglish(data.papers,[existing]);
       return {action,db:data};
-    }
-    if (action === "set_security") {
-      check(typeof body.enabled === "boolean", "缺少口令开关设置");
-      let security = null;
-      if (body.enabled) {
-        check(textOk(body.new_passcode), "新口令不能为空");
-        const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
-        security = {salt, hash: await derive(body.new_passcode, salt)};
-      }
-      return {action, security};
     }
     if (action === "set_leader_lock") {
       check(typeof body.locked === "boolean", "缺少组长锁定开关状态");
@@ -704,7 +681,7 @@ function patchConfig(current,patch) {
         if (e.syllabuses?.length) db.syllabuses = mergeSyllabuses(db.syllabuses, e.syllabuses);
         for (const p of e.papers) { db.papers.push(p); db.students[p.id] = e.students[p.id]; }
         break;
-      case "set_security": db.security = e.security; break;
+      case "set_security": break; // Ignore legacy journal entries.
       case "set_leader_lock": db.leader_locked = Boolean(e.leader_locked); break;
       case "mp_log_skip": if(e.log_entry){db.mp_sync_logs=[e.log_entry,...(db.mp_sync_logs||[])].slice(0,50);} break;
       case "set_mp_config": db.mp_config = e.mp_config; break;
@@ -792,7 +769,7 @@ function patchConfig(current,patch) {
       updated_at: null,
     };
   }
-  return {check, official, defaultMpConfig, rulesCalibrationVersion, migrateRules, validateRules, validateRuleChange, alignQuestions, cleanStudent, migrateEnglish, syllabusKey, mergeSyllabuses, validateData, authorize, prepare, apply};
+  return {check, official, defaultMpConfig, rulesCalibrationVersion, migrateRules, validateRules, validateRuleChange, alignQuestions, cleanStudent, migrateEnglish, syllabusKey, mergeSyllabuses, validateData, prepare, apply};
 })();
 // END SHARED STATE MODEL
 
@@ -853,7 +830,7 @@ async function readState(store) {
 
 function publicState(db) {
   return {ok: true, cloud: true, initialized: Boolean(db), version: db?.version || 0, updated_at: db?.updated_at || null,
-    db: db ? {papers: db.papers, rules: db.rules, rules_calibration_version:db.rules_calibration_version, students: db.students, ...(db.syllabuses ? {syllabuses:db.syllabuses} : {}), protected: Boolean(db.security), leader_locked: Boolean(db.leader_locked), mp_config: db.mp_config || BaofenStateModel.defaultMpConfig(), mp_sync_logs: (db.mp_sync_logs || []).slice(0,30).map(x=>({at:x.at,status:x.status,reason_code:x.reason_code,detected_month:x.detected_month}))} : null};
+    db: db ? {papers: db.papers, rules: db.rules, rules_calibration_version:db.rules_calibration_version, students: db.students, ...(db.syllabuses ? {syllabuses:db.syllabuses} : {}), protected: false, leader_locked: Boolean(db.leader_locked), mp_config: db.mp_config || BaofenStateModel.defaultMpConfig(), mp_sync_logs: (db.mp_sync_logs || []).slice(0,30).map(x=>({at:x.at,status:x.status,reason_code:x.reason_code,detected_month:x.detected_month}))} : null};
 }
 
 function scheduleCheckpoint(store, dbSnapshot, context, forceSync = false) {
@@ -939,7 +916,7 @@ async function processRequest(store, method, body, context, sinceVersion = 0) {
   }
   throw Object.assign(new Error("当前同时保存人数较多，请 2 秒后点击重试"), {status: 409});
 }
-const adminActions = new Set(["set_mp_config","set_leader_lock","update_rules","replace_all","set_security","delete_paper","delete_student","upsert_syllabuses"]);
+const adminActions = new Set(["set_mp_config","set_leader_lock","update_rules","replace_all","delete_paper","delete_student","upsert_syllabuses"]);
 export async function onRequest(context) {
   const req=context.request, method=req.method.toUpperCase();
   if (method!=="GET" && method!=="POST") return jsonResp({detail:"不支持的请求方式"},405);

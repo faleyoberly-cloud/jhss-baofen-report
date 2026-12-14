@@ -208,3 +208,23 @@ test("a bad family base is rejected before any snapshot is stored; malformed sav
     assert.equal((await share("GET","?id="+id)).status,410);
   }
 });
+
+test("retired edit passcodes have no effect on staff roles or leader locks",async()=>{
+  const store=localStore(), cloud=handler("cloud-state",store);
+  const db=store.entries.get(stateKey);
+  db.security={salt:"legacy",hash:"legacy"};
+  db.leader_locked=true;
+  db.papers.push({id:"custom_fixture",name:"模拟",built_in:false,questions:[]});
+  db.students.custom_fixture=[];
+  const current=await cloud("GET","",undefined,staff);
+  assert.equal(current.data.db.protected,false);
+  assert.equal(current.data.db.leader_locked,true);
+  const remove={action:"delete_paper",paper_id:"custom_fixture"};
+  assert.equal((await cloud("POST","",remove,staff)).status,403);
+  const done=await cloud("POST","",remove,admin);
+  assert.equal(done.status,200);
+  assert.equal(done.data.db.leader_locked,true);
+  assert.deepEqual(done.data.db.papers,[]);
+  assert.equal((await cloud("POST","",{action:"set_leader_lock",locked:false},staff)).status,403);
+  assert.ok([400,404].includes((await cloud("POST","",{action:"set_security",enabled:true},admin)).status));
+});
