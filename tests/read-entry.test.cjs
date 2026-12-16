@@ -35,3 +35,16 @@ test("compact snapshot uses only exact local matches, preserves edits and falls 
   assert.deepEqual(JSON.parse(JSON.stringify(expand(data,known))),result);
   assert.deepEqual(await(await respond(result,new Request(req.url),Date.now())).json(),result);
 });
+
+test("Space fills an editable score with a real zero while ignoring IME, modifiers, repeats and computed totals",()=>{
+  const src=read("static/app.js");
+  const step=vm.runInNewContext(src.slice(src.indexOf("function stepScore"),src.indexOf("function startScoreEntry"))+"\nstepScore",{Event});
+  for(const [props,readOnly,expected] of [[{},false,"0"],[{},true,"2"],[{isComposing:true},false,"2"],[{keyCode:229},false,"2"],[{ctrlKey:true},false,"2"],[{metaKey:true},false,"2"],[{repeat:true},false,"2"]]){
+    let changes=0,selected=0;
+    const field={readOnly,value:"2",select(){selected++},dispatchEvent(e){assert.equal(e.type,"input");assert(e.bubbles);changes++}};
+    step({key:" ",preventDefault(){},...props},field);
+    assert.equal(field.value,expected);
+    assert.equal(changes,expected==="0"?1:0);
+    assert.equal(selected,changes);
+  }
+});

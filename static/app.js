@@ -396,7 +396,8 @@ function beginQuestionEdit(paper) {
 // A pull may update the database, but must never replace an editor's DOM.
 function editingSharedView() {
   return Boolean(document.querySelector("dialog[open], #tagModal.open, #ruleSavedBadge.is-dirty, #mainContent :is(input,textarea,select):focus, #mainContent [aria-busy=true]") ||
-    STATE.view==="workspace" && STATE.wsTab==="manual" ||
+    // Keep the selected sheet, mode and completed upload receipt intact while polling.
+    STATE.view==="workspace" && (STATE.wsTab==="manual" || STATE.wsTab==="import") ||
     STATE.view==="papers" && JSON.stringify(STATE.editQuestions)!==JSON.stringify(STATE.editBase) ||
     STATE.view==="rules" && [...document.querySelectorAll("#mainContent input")].some(x=>x.type==="checkbox"?x.checked!==x.defaultChecked:x.value!==x.defaultValue) ||
     STATE.sandboxOpen || document.getElementById("impFileInput")?.files?.length);
@@ -920,13 +921,13 @@ function renderWsManualTab(paper) {
             <div class="field"><label for="draftContract">实际保分目标</label><input class="input" id="draftContract" onkeydown="startScoreEntry(event)" placeholder="选填" value="${esc(draft.contract_score)}" oninput="STATE.draft.contract_score=this.value;refreshLiveDraftPanel()" /></div>
           </div>
         </section>
-        <div class="entry-group-heading"><h2>逐题录分</h2><span><span class="entry-key-hint">方向键移格 · 回车下一题 · F 或超分取满分　</span>空题按 0 分测算</span></div>
+        <div class="entry-group-heading"><h2>逐题录分</h2><span><span class="entry-key-hint">点题卡录分 · 空格填 0 · 方向键移格 · 回车下一题 · F 满分　</span>空题按 0 分测算</span></div>
         ${entryFilterBar()}
         ${Array.from(groups, ([section, qs], index) => {
           const full = qs.reduce((sum, q) => sum + Number(q.score), 0);
           return `<details class="section-block entry-group" data-full="${full}" ${!mobile || index === 0 ? "open" : ""}>
             <summary class="section-block-hdr"><strong>${esc(section)}</strong><span class="entry-group-meta"><span class="entry-tier-counts">${entryTierCounts(qs.flatMap(q=>q.sub_questions?.length?q.sub_questions:[q]))}</span><span class="entry-progress num"></span></span></summary>
-            <div class="q-grid">${qs.map(q => {
+            <div class="q-grid" onmousedown="focusScoreCard(event)" onclick="focusScoreCard(event)">${qs.map(q => {
               const value = draft.scores[q.id] ?? "";
               return `<div class="q-card tone-${ENTRY_TIERS.indexOf(normTier(q.difficulty)) + 1}" data-tier="${normTier(q.difficulty)}" data-sub-tiers="${(q.sub_questions||[]).map(c=>c.difficulty).join("")}" data-id="${esc(q.id)}">
                 <div class="q-card-top"><label class="q-no" for="qin_${esc(q.id)}">第 ${esc(q.exam_qno||q.qno)} 题 <small>/ ${Number(q.score)} 分</small></label>
@@ -1010,6 +1011,32 @@ function updateSingleEntryCard(input, group) {
   group.dataset.complete = String(count === inputs.length);
 }
 
+// Keep the current group open until focus moves to the intended field.
+// Otherwise a blur can collapse the group before a click reaches its card.
+function focusScoreCard(event) {
+  if (event.button !== 0 || event.defaultPrevented) return;
+  const target = event.target;
+  if (target.closest("button, a, summary, select, textarea, input:not([readonly]), [contenteditable]")) return;
+  const card = target.closest(".sub-entry, .q-card");
+  if (!card) return;
+  if (event.type === "mousedown") {
+    event.preventDefault();
+    return;
+  }
+  let input = card.querySelector(".q-score-input, .sub-entry-input");
+  if (input?.readOnly) {
+    const split = card.querySelector(".split-entry");
+    if (!split) return;
+    split.open = true;
+    const children = [...split.querySelectorAll(".sub-entry:not([hidden]) .sub-entry-input:not(:disabled)")];
+    input = children.find(el => !el.value.trim()) || children[0];
+  }
+  if (!input || input.disabled) return;
+  event.preventDefault();
+  input.focus();
+  input.select();
+}
+
 function normalizeEntryScore(input) {
   const raw = input.value.trim();
   // Leave partial decimals like "0." alone while typing.
@@ -1027,6 +1054,15 @@ function stepScore(event,input) {
     return true;
   }
   const key = event.key;
+  if (key === " " || key === "Spacebar") {
+    event.preventDefault();
+    if (!input.readOnly && !event.repeat) {
+      input.value = "0";
+      input.dispatchEvent(new Event("input", {bubbles:true}));
+      input.select();
+    }
+    return true;
+  }
   if (!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Enter"].includes(key)) return false;
   event.preventDefault();
   if (input.validity.customError) { input.reportValidity(); return true; }
