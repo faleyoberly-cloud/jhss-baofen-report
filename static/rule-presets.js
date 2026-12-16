@@ -21,16 +21,16 @@ const RulePresets = (() => {
     return original(id)?.[subject] || null;
   }
 
-  function subjectMatches(rule, template) {
+  function subjectMatches(rule, template, keepGrades = false) {
     if (!rule || !template) return false;
-    return (!template.has_grade || same(rule.grades, template.grades)) && same(rule.bands, template.bands) && (rule.min_guarantee_score ?? null) === (template.min_guarantee_score ?? null);
+    return (keepGrades || !template.has_grade || same(rule.grades, template.grades)) && same(rule.bands, template.bands) && (rule.min_guarantee_score ?? null) === (template.min_guarantee_score ?? null);
   }
 
   function subjectMode(subject, rules) {
     const sr = rules?.[subject];
     if (!sr) return "custom";
     if (subjectMatches(sr, subjectTemplate("default", subject))) return "default";
-    if (subjectMatches(sr, subjectTemplate("ermo", subject))) return "ermo";
+    if (subjectMatches(sr, subjectTemplate("ermo", subject), true)) return "ermo";
     return "custom";
   }
 
@@ -75,7 +75,7 @@ const RulePresets = (() => {
   function selector(scope, rules, subjectFilter = null) {
     const subjects = subjectFilter ? [subjectFilter] : ["语文", "数学", "英语", "物理", "化学"];
     const allDefault = subjects.every(s => subjectMatches(rules?.[s], subjectTemplate("default", s)));
-    const allErmo = subjects.every(s => subjectMatches(rules?.[s], subjectTemplate("ermo", s)));
+    const allErmo = subjects.every(s => subjectMatches(rules?.[s], subjectTemplate("ermo", s), true));
     const active = allDefault ? "default" : allErmo ? "ermo" : null;
     const locked = scope === "official" && isLocked();
     const statusText = subjectFilter
@@ -165,6 +165,10 @@ const RulePresets = (() => {
     } finally {
       pending = false;
       if (STATE.view === "rules") renderRulesView();
+      // runSandbox renders while pending is true. Release its new controls, too.
+      if (STATE.view === "validation" && STATE.sandboxOpen) {
+        document.querySelectorAll('[data-rule-scope="sandbox"] [data-rule-preset]').forEach(b => b.disabled = false);
+      }
     }
   }
 

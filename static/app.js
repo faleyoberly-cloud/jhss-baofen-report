@@ -662,20 +662,31 @@ async function applySandboxAsOfficial(paperId) {
     toast("当前已开启组长锁定，请前往「回收规则与导出」由管理员解锁后再保存", "warn");
     return;
   }
-  const res = await Management.ruleRequest("/api/rules", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(STATE.sandboxRules),
-  });
-  if (!res.ok) return toast((await res.json().catch(() => ({}))).detail || "保存规则失败", "error");
-  STATE.sandboxResult = null;
-  STATE.sandboxRules = null;
-  STATE.paperCache = {};
-  STATE.lastRuleSavedAt = new Date().toLocaleTimeString("zh-CN", { hour12: false });
-  STATE.lastRuleSavedMsg = "沙盒调参已应用为正式规则";
-  await fetchBootstrap();
-  toast("已将新回收比例保存为正式规则并重算全部数据", "success");
-  renderValidationView();
+  if (!STATE.sandboxRules || STATE.sandboxApplying) return;
+  STATE.sandboxApplying = true;
+  const unlock = lockControls('button[onclick*="applySandboxAsOfficial"]', "应用中…");
+  try {
+    const res = await Management.ruleRequest("/api/rules", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(STATE.sandboxRules),
+    });
+    if (!res.ok) return toast((await res.json().catch(() => ({}))).detail || "保存规则失败", "error");
+    STATE.sandboxResult = null;
+    STATE.sandboxOpen = false;
+    STATE.sandboxRules = null;
+    STATE.paperCache = {};
+    STATE.lastRuleSavedAt = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    STATE.lastRuleSavedMsg = "沙盒调参已应用为正式规则";
+    await fetchBootstrap();
+    toast("已将新回收比例保存为正式规则并重算全部数据", "success");
+    if (STATE.view === "validation") renderValidationView();
+  } catch (err) {
+    toast(err.message || "应用失败，请检查同步状态后重试", "error");
+  } finally {
+    STATE.sandboxApplying = false;
+    unlock();
+  }
 }
 
 async function jumpToImportContract(paperId) {
