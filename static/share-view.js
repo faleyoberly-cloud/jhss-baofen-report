@@ -199,8 +199,17 @@ const ShareView = (() => {
       };
       root.innerHTML = `<main class="ps-wrap">
         <header class="ps-hero">
-          <div class="ps-brand-row"><img src="${h(logoDark)}" alt="家辉高中私塾"/><span>${displayed(plan.date)}</span></div>
-          <div class="ps-student-title"><p>${displayed(s.subject)} · 专属保分报告</p><h1>${displayed(plan.student_name)}<small> 同学</small></h1></div>
+          <div class="ps-hero-top">
+            <div class="ps-hero-titles">
+              <h1>${displayed(s.subject)}专属保分报告</h1>
+              <p class="ps-hero-sub">家辉高中私塾　/　定制保分报告</p>
+            </div>
+            <img class="ps-hero-logo" src="${h(logoDark)}" alt="家辉高中私塾"/>
+          </div>
+          <div class="ps-student-row">
+            <strong class="ps-student-name">${displayed(plan.student_name)}</strong>
+            <span class="ps-student-meta">${plan.date ? `${displayed(plan.date)} · ` : ""}家辉私享档案</span>
+          </div>
           ${plan.subjects.length > 1 ? `<nav class="ps-subj-tabs" aria-label="报告学科">${plan.subjects.map((item,i) => `<button type="button" data-ps-idx="${i}" aria-pressed="${i === activeIdx}">${displayed(item.subject)}</button>`).join("")}</nav>` : ""}
         </header>
         <div class="ps-body">

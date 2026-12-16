@@ -22,10 +22,19 @@ const PlanPrint = (() => {
   function banner(s, title, subtitle, assets, variant = "", badgeText = "家辉私享档案", showSerial = false) {
     const id = [...`${s.row.name}·${s.paper.id}`].reduce((v, c) => (Math.imul(v, 31) + c.codePointAt(0)) >>> 0, 19).toString(36).toUpperCase();
     const badge = showSerial ? `NO. JHSS-2027-${id} · ${badgeText}` : badgeText;
+    const meta = [badge, subtitle].filter(Boolean).join(" · ");
     return `<header class="bp-cover ${variant}">
-      <div class="bp-cover-top"><img src="${assets.dark}" alt="家辉高中私塾"><span>${h(badge)}</span></div>
-      <div class="bp-hero"><p>家辉高中私塾　/　${h(s.grade)}定制保分报告</p><h1>${h(s.row.name)}</h1><h2>${h(title)}</h2></div>
-      ${subtitle ? `<p class="bp-deck">${h(subtitle)}</p>` : ""}
+      <div class="bp-cover-top">
+        <div class="bp-cover-titles">
+          <h1>${h(title)}</h1>
+          <p class="bp-cover-sub">家辉高中私塾　/　${h(s.grade)}定制保分报告</p>
+        </div>
+        <img class="bp-cover-logo" src="${assets.dark}" alt="家辉高中私塾">
+      </div>
+      <div class="bp-cover-student-row">
+        <strong class="bp-cover-student">${h(s.row.name)}</strong>
+        ${meta ? `<span class="bp-cover-meta">${h(meta)}</span>` : ""}
+      </div>
     </header>`;
   }
 
@@ -180,10 +189,16 @@ const PlanPrint = (() => {
 
     const frontPage = `<div class="bp-duplex bp-duplex-front">
         <header class="bp-cover bp-cover-duplex">
-          <div class="bp-cover-top"><img src="${assets.dark}" alt="家辉高中私塾"><span>家辉私享档案</span></div>
-          <div class="bp-hero bp-hero-duplex">
-            <p>家辉高中私塾　/　${h(s.grade)}定制保分报告</p>
-            <div class="bp-hero-line"><h1>${h(row.name)}</h1><h2>${h(paper.subject)}专属保分报告</h2></div>
+          <div class="bp-cover-top">
+            <div class="bp-cover-titles">
+              <h1>${h(paper.subject)}专属保分报告</h1>
+              <p class="bp-cover-sub">家辉高中私塾　/　${h(s.grade)}定制保分报告</p>
+            </div>
+            <img class="bp-cover-logo" src="${assets.dark}" alt="家辉高中私塾">
+          </div>
+          <div class="bp-cover-student-row">
+            <strong class="bp-cover-student">${h(row.name)}</strong>
+            <span class="bp-cover-meta">家辉私享档案</span>
           </div>
         </header>
         <div class="bp-score-pair${target.eligible ? "" : " is-foundation"}">
