@@ -527,8 +527,41 @@ const presets = EDGE_RULE_PRESETS;
 const strongJSON = { type: "json", consistency: "strong" };
 const journalKey = v => "changes-v2/" + v + ".json";
 
+// Reverse lexicographic keys put the highest completed snapshot first.
+// The V1 key remains a compatibility snapshot. The journal is authoritative.
+const checkpointPrefix = "snapshots-v3/";
+const checkpointKey = v => checkpointPrefix + String(Number.MAX_SAFE_INTEGER - v).padStart(16, "0") + ".json";
+async function latestSnapshot(store) {
+  if (store.list) {
+    try {
+      const {blobs} = await store.list({prefix:checkpointPrefix, consistency:"strong", limit:1, paginate:false});
+      const key = blobs?.[0]?.key;
+      if (key) {
+        const db = await store.get(key, strongJSON);
+        if (db && checkpointKey(db.version) === key) return db;
+      }
+    } catch (_) { /* Fall back to V1 plus journal. */ }
+  }
+  return store.get(STATE_KEY, strongJSON);
+}
+function recordRequest(db, rev) {
+  if (rev.request_id) db.recentRequests = [...(db.recentRequests || []), rev.request_id].slice(-512);
+}
+async function checkpoint(store, db) {
+  const opts = {cacheControl:"no-store"};
+  // Never remove journals. Only retire a snapshot after a newer one is durable.
+  try {
+    await store.setJSON(checkpointKey(db.version), db, {...opts, onlyIfNew:true});
+  } catch (err) {
+    if (err.code === "PRECONDITION_FAILED") return;
+    console.warn("快照暂不可用，保留兼容检查点");
+  }
+  await store.setJSON(STATE_KEY, db, opts);
+  if (store.delete && db.version > 48) await store.delete(checkpointKey(db.version - 48));
+}
+
 async function readFullDb(store, attempt = 0) {
-  const db = await store.get(STATE_KEY, strongJSON);
+  const db = await latestSnapshot(store);
   if (!db) return null;
   db.version ||= 1;
   while (true) {
@@ -539,6 +572,7 @@ async function readFullDb(store, attempt = 0) {
       if (!entry) break;
       apply(db, entry.event);
       db.updated_at=entry.updated_at;
+      recordRequest(db,entry);
       db.version++;
       n++;
     }
@@ -621,7 +655,7 @@ async function readFullDb(store, attempt = 0) {
         const existingSigs = new Set(list.map(sigOf));
         for (const stu of (e.students || [])) {
           const sig = sigOf(stu);
-          if (existingIds.has(stu.id) || existingSigs.has(sig)) continue;
+          if (existingIds.has(stu.id) || (!e.by_id && existingSigs.has(sig))) continue;
           existingIds.add(stu.id);
           existingSigs.add(sig);
           list.push(stu);
@@ -1122,7 +1156,7 @@ async function transact(store,build) {
     catch(err){if(err.code!=="PRECONDITION_FAILED")throw err;continue;}
     // The immutable journal is authoritative. Only publish a checkpoint containing every event through its version.
     apply(db,result.event);db.version++;db.updated_at=rev.updated_at;
-    if(db.version%10===0)try{await store.setJSON(STATE_KEY,db,{cacheControl:"no-store"});}catch(_){}
+    if(db.version%8===0)await checkpoint(store,db).catch(()=>{});
     return result.response;
   }
   rejectRequest(409,"同时保存的请求较多，请重新读取后重试","WRITE_CONFLICT");

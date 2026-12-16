@@ -97,7 +97,7 @@ const PaperImports = (() => {
       if(!parsed||saving||!file.files[0])return;
       const p=chosen(), actualMode=p?.built_in?"copy":mode;
       if(p && actualMode==="update" && (parsed.student_count || parsed.mapping?.collapsed) && !confirm("按预览中的题号映射更新这套试卷，并重算 "+parsed.student_count+" 名学生的成绩？"))return;
-      saving=true;syncLabel();
+      saving=true;syncLabel();commit.textContent="正在导入…";
       const fd=new FormData();const cat=term.value===terms[3]?"summer":"autumn";
       for(const [k,v] of Object.entries({file:file.files[0],name:name.value.trim(),subject:subject.value,term:term.value,category:cat,mode:actualMode,target_id:p?.id||"",base_version:parsed.state_version}))fd.append(k,v);
       try{

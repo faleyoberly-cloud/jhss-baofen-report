@@ -866,10 +866,15 @@ def _match_question_columns(headers: List[str], questions: List[Dict[str, Any]])
     mapping = {}
     norm_headers = [(i + 1, str(h or "").strip()) for i, h in enumerate(headers)]
 
+    by_index = {re.sub(r"\s+", "", h): i for i,h in norm_headers}
+    indexed = all(f"第{q['index']}题" in by_index for q in questions)
     # Strategy 1: Match "第k题" or "第k题(...)" or exact qno
     for q in questions:
         qid = q["id"]
         idx = q["index"]
+        if indexed:
+            mapping[qid] = by_index[f"第{idx}题"]
+            continue
         qno = str(q["qno"]).strip()
         qno_ascii = qno.replace("（", "(").replace("）", ")")
         found_col = None
@@ -973,6 +978,8 @@ async def api_import_students_excel(
 
     q_col_map = _match_question_columns(headers, paper["questions"])
 
+    if mode != "contract_only" and len(set(q_col_map.values())) != len(q_col_map):
+        raise HTTPException(400, "多个题目匹配到同一列，请使用本卷标准导入模板")
     if mode != "contract_only" and len(q_col_map) == 0:
         raise HTTPException(
             status_code=400,
@@ -1013,7 +1020,8 @@ async def api_import_students_excel(
     def signature(scores):
         return tuple((question_score(q,i,scores),tuple(question_tree.child_score(sub,scores) for sub in q.get("sub_questions",[])))
                      for i,q in enumerate(paper["questions"]))
-    seen={(st["name"],signature(st["scores"])) for st in existing}
+    seen={(st["name"], st.get("class_name") or "", st.get("class_type") or "", signature(st["scores"])) for st in existing}
+    limits={item["id"]:item["score"] for q in paper["questions"] for item in [q,*q.get("sub_questions",[])]}
 
     imported = 0
     skipped_dup = 0
@@ -1036,13 +1044,16 @@ async def api_import_students_excel(
             try:
                 numeric=float(value)
                 if math.isfinite(numeric):
+                    if not 0 <= numeric <= limits[key]:
+                        raise HTTPException(400, f"第{r}行第{col}列超出该题分值范围")
                     raw_scores[key]=round_score(numeric,2)
             except (ValueError,TypeError):
                 continue
         if not raw_scores:
             continue
         scores=question_tree.clean_student(paper,{"scores":raw_scores})["scores"]
-        key=(nm,signature(scores))
+        key=(nm, str(ws.cell(r,cls_col).value or "").strip() if cls_col else "",
+             str(ws.cell(r,ct_col).value or "").strip() if ct_col else "", signature(scores))
         if key in seen:
             skipped_dup += 1
             continue
@@ -1066,6 +1077,8 @@ async def api_import_students_excel(
         })
         imported += 1
 
+    if mode=="replace" and not imported:
+        raise HTTPException(400, "未读取到有效成绩，已取消整班替换")
     students_map[paper_id] = existing
     save_students(students_map)
     cohort = evaluate_cohort(paper, existing, rules)

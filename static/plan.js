@@ -283,7 +283,7 @@ window.PlanStudio = (() => {
         const curDraft = cfg.draftOverride != null ? String(cfg.draftOverride) : String(tgt.rawValue);
         const targetEditor = tgt.isGradeSubj
           ? `<select data-override-input="${h(k)}">${gradeOptions.map((g) => `<option value="${g}" ${curDraft === g ? "selected" : ""}>${g === "不保分" ? "暂不保分（先夯基）" : "保 " + g}</option>`).join("")}</select>`
-          : `<input type="number" step="1" min="0" max="${rec.row.calc.final_full_mark || 150}" data-override-input="${h(k)}" value="${h(curDraft)}" />`;
+          : `<input type="number" step="0.5" min="0" max="${rec.row.calc.final_full_mark || 150}" data-override-input="${h(k)}" value="${h(curDraft)}" />`;
         return `<fieldset>
           <legend>${s.batch ? h(k) : `<label><input type="checkbox" data-subject="${h(k)}" ${chosen ? "checked" : ""}> ${h(k)}</label>`}</legend>
           ${chosen ? `
@@ -396,7 +396,20 @@ window.PlanStudio = (() => {
     dialog.append(frame);
   }
 
+  const busy=new WeakSet();
   async function handleClick(e) {
+    const button=e.target.closest(".studio-actions button,[data-confirm-override]");
+    if (!button) return runClick(e);
+    if (busy.has(button)) return;
+    busy.add(button);
+    const label=button.innerHTML;
+    button.disabled=true;button.textContent="处理中…";
+    try {await runClick({target:button});}
+    finally {
+      setTimeout(()=>{busy.delete(button);button.innerHTML=label;button.disabled=!session?.selected.size;},400);
+    }
+  }
+  async function runClick(e) {
     const edBtn = e.target.closest("[data-edition]");
     if (edBtn && session) {
       session.edition = edBtn.dataset.edition;
@@ -528,8 +541,8 @@ window.PlanStudio = (() => {
   }
 
   function refresh() {
-    const prior = session;
-    if (dialog?.open && prior) return start(prior.paperId, prior.ids, prior.batch, prior.options, prior);
+    // Keep the report, focus and comments stable until the teacher closes it.
+    return false;
   }
 
   function open(paperId, id, options = {}) {

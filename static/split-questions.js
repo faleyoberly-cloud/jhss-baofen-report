@@ -91,6 +91,9 @@ const SplitQuestions = (()=>{
   }
   function setChild(input,commit=false){
     const card=input.closest(".q-card"),q=parentForCard(card),s=STATE.draft.scores;
+    const value=input.value.trim();
+    input.setCustomValidity(value && (!valid(value)||+value<0||+value>+input.dataset.full)?"请核对小题满分":"");
+    if(input.validity.customError){if(commit)input.reportValidity();return;}
     if(input.value.trim()===""){delete s[input.dataset.id];if(!exact(q))delete s[q.id];}
     else if(valid(input.value))s[input.dataset.id]=val(Math.max(0,Math.min(+input.dataset.full,Number(input.value))));
     else if(!commit)return;
@@ -114,7 +117,11 @@ const SplitQuestions = (()=>{
   });
   document.addEventListener("change",event=>{const el=event.target;if(el.hasAttribute("data-split-score")){const q=STATE.editQuestions[+el.dataset.i],j=+el.dataset.j,x=j<0?q:kids(q)[j];if(el.value===""||!el.validity.valid){el.value=x.score;return;}x.score=val(el.value);if(j>=0)recount(q);repaint(+el.dataset.i);}});
   document.addEventListener("input",e=>{if(e.target.matches(".sub-entry-input"))setChild(e.target);});
-  document.addEventListener("focusout",e=>{if(e.target.matches(".sub-entry-input"))setChild(e.target,true);});
+  document.addEventListener("focusout",e=>{if(e.target.matches(".sub-entry-input")){
+    const input=e.target;
+    if(input.validity.customError)input.reportValidity();
+    else input.value=STATE.draft.scores[input.dataset.id]??"";
+  }});
   document.addEventListener("keydown",e=>{const el=e.target;if(!el.matches(".sub-entry-input")||e.isComposing)return;if(e.key==="Enter"){e.preventDefault();const inputs=Array.from(el.closest(".sub-entry-grid").querySelectorAll("input"));inputs[inputs.indexOf(el)+1]?.focus();}else if(e.key.toLowerCase()==="f"&&!e.ctrlKey&&!e.metaKey){e.preventDefault();quickChild(el,1);}});
   return {editor,entry,refresh,setChild,kids,exact};
 })();

@@ -393,7 +393,19 @@ function beginQuestionEdit(paper) {
   STATE.editQuestions = structuredClone(paper.questions);
 }
 
+// A pull may update the database, but must never replace an editor's DOM.
+function editingSharedView() {
+  return Boolean(document.querySelector("dialog[open], #tagModal.open, #ruleSavedBadge.is-dirty, #mainContent :is(input,textarea,select):focus, #mainContent [aria-busy=true]") ||
+    STATE.view==="workspace" && STATE.wsTab==="manual" ||
+    STATE.view==="papers" && JSON.stringify(STATE.editQuestions)!==JSON.stringify(STATE.editBase) ||
+    STATE.view==="rules" && [...document.querySelectorAll("#mainContent input")].some(x=>x.type==="checkbox"?x.checked!==x.defaultChecked:x.value!==x.defaultValue) ||
+    STATE.sandboxOpen || document.getElementById("impFileInput")?.files?.length);
+}
+window.baofenEditing=editingSharedView;
 async function refreshSharedViews() {
+  window.baofenRefreshPending=true;
+  if (editingSharedView()) return false;
+  window.baofenRefreshPending=false;
   const id = STATE.selectedPaperId, view = STATE.view;
   const inputOpen = document.querySelector("#mainContent dialog[open], #tagModal.open") ||
     [...document.querySelectorAll("#mainContent input[type=number]:focus, #mainContent input[type=file]")].some(el =>
@@ -403,6 +415,7 @@ async function refreshSharedViews() {
   const editingStudent = manual && JSON.stringify(STATE.draft) !== STATE.draftBaseline;
   const preserve = Boolean(inputOpen || editingQuestions || editingStudent);
   await fetchBootstrap(preserve);
+  if (editingSharedView()) {window.baofenRefreshPending=true;return false;}
   const deletedDraft = view === STATE.view && id === STATE.selectedPaperId && preserve &&
     !STATE.bootstrap.papers.some(p => p.id === id);
   if (deletedDraft) {
@@ -410,6 +423,7 @@ async function refreshSharedViews() {
   } else if (["workspace", "papers"].includes(STATE.view)) {
     const selected = STATE.selectedPaperId, currentView = STATE.view;
     const latest = await ensurePaperLoaded(selected, true);
+    if (editingSharedView()) {window.baofenRefreshPending=true;return false;}
     if (selected === STATE.selectedPaperId && currentView === STATE.view) {
       if (currentView === "papers" && !preserve) beginQuestionEdit(latest.paper);
       if (manual && !preserve && STATE.draft.id) {
@@ -990,12 +1004,14 @@ function onDraftScoreChange(input) {
   if(input.readOnly)return;
   const { id, full } = input.dataset;
   const raw = input.value.trim();
+  input.setCustomValidity(raw && (!Number.isFinite(+raw)||+raw<0||+raw>Number(full)) ? "请填写 0 到 "+full+" 之间的分数" : "");
+  if (!input.validity.valid) return;
   if (!raw) {
     delete STATE.draft.scores[id];
   } else {
     const number = Number(raw);
     if (!Number.isFinite(number)) return;
-    STATE.draft.scores[id] = Math.min(Number(full), Math.max(0, number));
+    STATE.draft.scores[id] = number;
   }
   const wasComplete = group.dataset.complete === "true";
   updateSingleEntryCard(input, group);
@@ -1007,8 +1023,9 @@ function onDraftScoreChange(input) {
 function commitDraftScore(input, nextFocus) {
   if (nextFocus?.classList.contains("q-qbtn") && input.closest(".q-card").contains(nextFocus)) return;
   const group = input.closest(".entry-group");
+  if (input.validity.customError) {input.reportValidity();return;}
   input.value = STATE.draft.scores[input.dataset.id] ?? "";
-  if (group.dataset.justCompleted) {
+  if (group.dataset.justCompleted && !group.querySelector(".split-entry")) {
     delete group.dataset.justCompleted;
     group.open = false;
     const next = group.nextElementSibling;
@@ -1189,7 +1206,16 @@ function openEntrySheet() {
   dialog.showModal();
 }
 
+const draftAttempts=new WeakMap();
+function lockControls(selector,label) {
+  const buttons=[...document.querySelectorAll(selector)].filter(b=>!b.disabled);
+  const saved=buttons.map(b=>b.innerHTML);
+  for(const b of buttons){b.disabled=true;b.setAttribute("aria-busy","true");b.textContent=label;}
+  return ()=>buttons.forEach((b,i)=>{b.disabled=false;b.removeAttribute("aria-busy");b.innerHTML=saved[i];});
+}
 async function saveDraftStudent(afterSave) {
+  const invalid=[...document.querySelectorAll(".q-card input")].find(el=>el.validity.customError);
+  if(invalid){invalid.closest("details")?.setAttribute("open","");invalid.reportValidity();toast("请先修正超出范围的小题分数");return;}
   const name = (STATE.draft.name || "").trim();
   if (!name) {
     toast("请先填写学员姓名");
@@ -1200,15 +1226,25 @@ async function saveDraftStudent(afterSave) {
   const draft = STATE.draft;
   if (draft.saving) return;
   const paperId = STATE.selectedPaperId;
-  const payload = JSON.stringify({...draft,score_schema:2,base_student:STATE.draftSource,base_questions:STATE.draftQuestions});
+  const fingerprint=JSON.stringify(draft);
+  const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");
+  const prior=draftAttempts.get(draft);
+  const attempt={fingerprint,pending_id:prior?.pending_id||paperId+"_m"+token(),request_id:prior?.fingerprint===fingerprint?prior.request_id:token()};
+  draftAttempts.set(draft,attempt);
+  const payload = JSON.stringify({...draft,pending_id:attempt.pending_id,request_id:attempt.request_id,score_schema:2,base_student:STATE.draftSource,base_questions:STATE.draftQuestions});
   draft.saving = true;
+  const unlock=lockControls('button[onclick*="saveDraftStudent"]',"保存中…");
+  document.querySelector("#scoreRetry")?.remove();
   try {
     const res = await fetch(`/api/papers/${encodeURIComponent(paperId)}/students`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: payload,
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "保存失败");
+    const changed=JSON.stringify({...draft,saving:undefined})!==fingerprint;
     draft.id = data.student.id;
+    if(STATE.draft===draft)STATE.draftSource=data.student;
+    if(changed){toast("已保存上次提交的分数，新输入仍在，请再次保存");return;}
     await ensurePaperLoaded(paperId, true);
     await fetchBootstrap();
     toast(`已保存「${name}」，保分目标 ${data.calc.final_score} 分${data.calc.grade ? `（${data.calc.grade}）` : ""}`);
@@ -1225,7 +1261,16 @@ async function saveDraftStudent(afterSave) {
     }
   } catch (err) {
     toast(err.message || "保存失败，请重试");
+    if (STATE.draft===draft) {
+      const retry=document.createElement("button");
+      retry.type="button";retry.id="scoreRetry";retry.className="btn btn-primary";
+      retry.textContent="录分已保留，点击重试";
+      retry.onclick=()=>saveDraftStudent(afterSave);
+      const anchor=[...document.querySelectorAll('button[onclick*="saveDraftStudent"]')].find(b=>b.getClientRects().length);
+      anchor?.before(retry);
+    }
   } finally {
+    unlock();
     delete draft.saving;
   }
 }
@@ -1240,12 +1285,20 @@ async function editExistingStudent(paperId, studentId) {
   syncBackButton();
 }
 
-async function deleteStudent(paperId, studentId, name) {
+const deletingStudents=new Set();
+async function deleteStudent(paperId,studentId,name) {
+  if(deletingStudents.has(studentId))return;
+  deletingStudents.add(studentId);
+  const unlock=lockControls('[data-record-action="delete"]',"删除中…");
+  try {await removeConfirmedStudent(paperId,studentId,name);}
+  finally {unlock();deletingStudents.delete(studentId);}
+}
+async function removeConfirmedStudent(paperId, studentId, name) {
   if (!confirm(`确定要删除学生「${name}」的成绩记录吗？`)) return;
   const res = await fetch(`/api/papers/${encodeURIComponent(paperId)}/students/${encodeURIComponent(studentId)}`, {
-    method: "DELETE",
+    method:"DELETE",body:JSON.stringify({base_student:STATE.paperCache[paperId]?.students.find(s=>s.id===studentId)}),
   });
-  if (!res.ok) return toast("删除失败");
+  if (!res.ok) return toast((await res.json()).detail||"删除失败");
   await ensurePaperLoaded(paperId, true);
   await fetchBootstrap();
   toast(`已删除「${name}」`);
@@ -1320,7 +1373,19 @@ function handleExcelDrop(evt) {
   if (file) uploadStudentExcel(file);
 }
 
+let importingScores=false;
 async function uploadStudentExcel(file) {
+  if(importingScores||!file)return;
+  if(document.querySelector("#impMode")?.value==="replace" && !confirm("替换会删除本卷现有全部学生，确认已核对名单？"))return;
+  importingScores=true;
+  const input=document.querySelector("#impFileInput"),zone=document.querySelector("#excelDropzone");
+  const label=document.createElement("strong");label.textContent="正在导入…";
+  if(input)input.disabled=true;
+  zone?.prepend(label);
+  try{await importStudentFile(file);}catch(e){toast(e.message,"error");}
+  finally{if(input){input.disabled=false;input.value="";}label.remove();importingScores=false;}
+}
+async function importStudentFile(file) {
   if (!file) return;
   const paperId = STATE.selectedPaperId;
   const mode = document.getElementById("impMode")?.value || "append";
@@ -1463,7 +1528,14 @@ function renderPaperEditorView() {
   `;
 }
 
-async function savePaperQuestions() {
+let savingQuestions=false;
+async function savePaperQuestions(){
+  if(savingQuestions)return;
+  savingQuestions=true;
+  const unlock=lockControls('button[onclick*="savePaperQuestions"]',"保存中…");
+  try{await persistPaperQuestions();}finally{unlock();savingQuestions=false;}
+}
+async function persistPaperQuestions() {
   const paperId = STATE.selectedPaperId;
   const res = await fetch(`/api/papers/${encodeURIComponent(paperId)}/questions`, {
     method: "PUT",

@@ -357,6 +357,12 @@ const BaofenStateModel = (() => {
     const supplied=incoming.scores || {}, scores={}, archive={...(previous?.sub_score_history || {})};
     for (const [i,q] of paper.questions.entries()) {
       const children=q.sub_questions || [];
+      if (modern) for (const item of [q,...children]) {
+        const value=supplied[item.id];
+        if (value == null || value === "") continue;
+        check(["number","string"].includes(typeof value) && Number.isFinite(+value) && +value>=0 && +value<=item.score+1e-8,
+          "第"+item.qno+"题分数应在 0 至 "+item.score+" 之间");
+      }
       let raw=supplied;
       const previousTotal=previous?parentValue(q,i,previous.scores):0;
       if (!modern && previous && !children.some(c=>childValue(c,supplied)!==null) &&
@@ -592,7 +598,11 @@ function patchConfig(current,patch) {
 }
   async function prepare(db, body) {
     const {action, paper_id: pid} = body;
-    if (body.base_version != null) check(body.base_version === db.version, "数据已更新，请刷新后重新确认", 409);
+    const scoped = action==="import_students" && Array.isArray(body.base_students) && Array.isArray(body.base_questions);
+    if (scoped) check(sameJson(body.base_students,db.students[pid]||[]),"该卷名单或成绩已有变化，请重新核对后再替换",409);
+    const guardedRules=action==="update_rules" && isObject(body.base_rules);
+    if(guardedRules)check(sameJson(body.base_rules,db.rules),"规则已由其他老师修改，请核对后再提交",409);
+    if (!scoped && !guardedRules && body.base_version != null) check(body.base_version === db.version, "数据已更新，请刷新后重新确认", 409);
     if (action === "upsert_syllabuses") {
       check(Number.isSafeInteger(body.base_version), "请刷新后重新预览大纲", 409);
       return {action, syllabuses:validateSyllabuses(body.syllabuses)};
@@ -653,21 +663,39 @@ function patchConfig(current,patch) {
       const prev=new Map((db.students[pid]||[]).map(s=>[s.id,s]));
       if (body.base_student != null) check(sameJson(body.base_student,prev.get(body.student?.id)),"该学生的记录已更新或删除。录分草稿已保留，请核对最新成绩后再保存",409);
       const clean=s=>cleanStudent(paper,s,prev.get(s.id),body.score_schema===2);
-      if (action==="import_students") check(Number.isSafeInteger(body.base_version),"全班替换需要先刷新版本",409);
+      if (action==="import_students") check(Number.isSafeInteger(body.base_version),"整班替换前请刷新并重新核对",409);
+      if (action==="upsert_student" && body.create_only) check(!prev.has(body.student?.id),"此记录已提交，请核对学生列表",409);
       const rows=action==="upsert_student"?[body.student]:body.students;
       check(Array.isArray(rows) && rows.every(s=>isObject(s) && isObject(s.scores)),"学生分数格式无效");
       const cleaned=rows.map(clean);
       validateStudents(cleaned,pid);
+      if (action==="append_students") {
+        const key=s=>JSON.stringify([s.name.trim(),s.class_name||"",s.class_type||"",s.student_no||"",s.scores]);
+        const seen=new Set([...prev.values()].map(key));
+        return {action,paper_id:pid,by_id:true,students:cleaned.filter(s=>{
+          check(!prev.has(s.id),"导入记录标识冲突，请重新核对",409);
+          const k=key(s); if(seen.has(k))return false;
+          seen.add(k);return true;
+        })};
+      }
       return action==="upsert_student"?{action,paper_id:pid,student:cleaned[0]}:{action,paper_id:pid,students:cleaned};
     }
     if (action === "patch_contracts") {
       check(isObject(body.contracts), "合同保分映射格式无效");
-      const cleanMap = {};
+      const cleanMap = Object.create(null);
+      const names=new Set();
+      for(const s of (db.students[pid]||[])) {
+        if(Object.hasOwn(body.contracts,s.name))check(!names.has(s.name),"同卷存在同名学生，请单独修改合同分",409);
+        names.add(s.name);
+      }
       for (const [nm, cv] of Object.entries(body.contracts)) {
         if (!textOk(nm)) continue;
         cleanMap[nm.trim()] = (cv === null || cv === undefined || String(cv).trim() === "") ? null : (Number.isFinite(Number(cv)) ? Number(cv) : String(cv).trim());
       }
       return {action, paper_id: pid, contracts: cleanMap};
+    }
+    if (action === "delete_student" && body.base_student) {
+      check(sameJson(body.base_student,(db.students[pid]||[]).find(s=>s.id===body.student_id)),"该学生成绩已变化，请刷新并重新确认删除",409);
     }
     if (action === "delete_student") return {action, paper_id: pid, student_id: body.student_id};
     throw Object.assign(new Error("未知同步操作"), {status: 400});
@@ -723,7 +751,7 @@ function patchConfig(current,patch) {
         const existingSigs = new Set(list.map(sigOf));
         for (const stu of (e.students || [])) {
           const sig = sigOf(stu);
-          if (existingIds.has(stu.id) || existingSigs.has(sig)) continue;
+          if (existingIds.has(stu.id) || (!e.by_id && existingSigs.has(sig))) continue;
           existingIds.add(stu.id);
           existingSigs.add(sig);
           list.push(stu);
@@ -773,82 +801,116 @@ function patchConfig(current,patch) {
 })();
 // END SHARED STATE MODEL
 
-// Keep the V1 object as a readable checkpoint. Only-if-new journal entries serialize
-// writers across isolates cleanly for 50+ concurrent teachers.
-// Improvements for 50+ concurrent users:
-// 1. Parallel batched delta journal replay (4-way lookahead)
-// 2. Delta-only conflict recovery (never re-reads 600KB checkpoint on retry)
-// 3. 18 retries with randomized exponential jitter backoff
-// 4. Async non-blocking checkpoint writes via context.waitUntil() every 5 versions
-// 5. Lightweight ?since=<version> protocol (returns 95B unchanged instead of 600KB)
+// Reverse lexicographic keys put the highest completed snapshot first.
+// The V1 key remains a compatibility snapshot. The journal is authoritative.
+const checkpointPrefix = "snapshots-v3/";
+const checkpointKey = v => checkpointPrefix + String(Number.MAX_SAFE_INTEGER - v).padStart(16, "0") + ".json";
+async function latestSnapshot(store) {
+  if (store.list) {
+    try {
+      const {blobs} = await store.list({prefix:checkpointPrefix, consistency:"strong", limit:1, paginate:false});
+      const key = blobs?.[0]?.key;
+      if (key) {
+        const db = await store.get(key, strongJSON);
+        if (db && checkpointKey(db.version) === key) return db;
+      }
+    } catch (_) { /* Fall back to V1 plus journal. */ }
+  }
+  return store.get(STATE_KEY, strongJSON);
+}
+function recordRequest(db, rev) {
+  if (rev.request_id) db.recentRequests = [...(db.recentRequests || []), rev.request_id].slice(-512);
+}
+async function checkpoint(store, db) {
+  const opts = {cacheControl:"no-store"};
+  // Never remove journals. Only retire a snapshot after a newer one is durable.
+  try {
+    await store.setJSON(checkpointKey(db.version), db, {...opts, onlyIfNew:true});
+  } catch (err) {
+    if (err.code === "PRECONDITION_FAILED") return;
+    console.warn("快照暂不可用，保留兼容检查点");
+  }
+  await store.setJSON(STATE_KEY, db, opts);
+  if (store.delete && db.version > 48) await store.delete(checkpointKey(db.version - 48));
+}
+
 const journalKey = version => "changes-v2/" + version + ".json";
 const strongJSON = {type: "json", consistency: "strong"};
 const writeOptions = {cacheControl: "no-store"};
-const CHECKPOINT_ACTIONS = new Set(["replace_all", "add_paper", "replace_paper", "update_questions", "update_rules", "import_students", "upsert_syllabuses", "add_builtins"]);
-let __hotState = null; // { db, at }
-let __latestCheckpointedVersion = 0;
-const cloneObj = (o) => (typeof structuredClone === "function" ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
-
-async function replayDelta(store, db) {
-  let advanced = 0;
-  while (true) {
-    const startV = db.version + 1;
-    const batch = await Promise.all([
-      store.get(journalKey(startV), strongJSON),
-      store.get(journalKey(startV + 1), strongJSON),
-      store.get(journalKey(startV + 2), strongJSON),
-      store.get(journalKey(startV + 3), strongJSON),
-    ]);
-    let appliedInBatch = 0;
-    for (const entry of batch) {
-      if (!entry) break;
-      BaofenStateModel.apply(db, entry.event);
-      db.version++;
-      db.updated_at = entry.updated_at;
-      appliedInBatch++;
-      advanced++;
-    }
-    if (appliedInBatch < batch.length) break;
-  }
-  return advanced;
+const cloneObj = o => typeof structuredClone === "function" ? structuredClone(o) : JSON.parse(JSON.stringify(o));
+let hot = null;
+// Only remember paper IDs. Return current rows, never historical/deleted scores.
+// A cold instance, any metadata change or a gap falls back to a full response.
+const changedPapers=new Map();
+function indexChange(version,event) {
+  if (!["upsert_student","delete_student","import_students","append_students","patch_contracts"].includes(event.action)) return;
+  changedPapers.set(version,event.paper_id);
+  if(changedPapers.size>64) changedPapers.delete(changedPapers.keys().next().value);
 }
-
-async function readState(store) {
-  if (__hotState && __hotState.db) {
-    const db = cloneObj(__hotState.db);
-    await replayDelta(store, db);
-    __hotState = { db: cloneObj(db), at: Date.now() };
-    return db;
+function studentDelta(db,since) {
+  if(!since || since>=db.version || db.version-since>64)return null;
+  const students=Object.create(null);
+  for(let i=since+1;i<=db.version;i++){
+    const pid=changedPapers.get(i);
+    if(!pid || !db.students[pid])return null;
+    students[pid]=db.students[pid];
   }
-  const db = await store.get(STATE_KEY, strongJSON);
+  return {ok:true,cloud:true,initialized:true,from:since,version:db.version,updated_at:db.updated_at,students};
+}
+function remember(db) {
+  if (!hot || db.version > hot.version) hot = db;
+}
+async function catchUp(store, db, budget) {
+  // One probe on an idle database. Under load use batches and refresh from
+  // durable storage instead of replaying a whole morning on a stale isolate.
+  for (let width = 1; ; width = 4) {
+    if (budget.left < width) {
+      remember(db);
+      throw busy();
+    }
+    budget.left -= width;
+    const batch = await Promise.all(Array.from({length:width},(_,i)=>store.get(journalKey(db.version+1+i),strongJSON)));
+    for (const rev of batch) {
+      if (!rev) return db;
+      if (db === hot || db === budget.original) db = cloneObj(db);
+      BaofenStateModel.apply(db,rev.event);
+      recordRequest(db,rev);
+      indexChange(db.version+1,rev.event);
+      db.version++;
+      if (db.version % 8 === 0 && budget.left < 8) { db.updated_at=rev.updated_at; await checkpoint(store,db).catch(()=>{}); }
+      db.updated_at=rev.updated_at;
+    }
+  }
+}
+const busy = () => Object.assign(new Error("保存繁忙，请稍后重试"), {status:409,code:"WRITE_CONFLICT"});
+async function readState(store, readOnly, budget) {
+  let db = hot || await latestSnapshot(store);
   if (!db) return null;
   db.version ||= 1;
-  await replayDelta(store, db);
-  __hotState = { db: cloneObj(db), at: Date.now() };
-  return db;
+  if (hot && await store.get(journalKey(db.version+8),strongJSON)) {
+    const newer = await latestSnapshot(store);
+    if (newer?.version > db.version) db = newer;
+  }
+  budget.original = db;
+  db = await catchUp(store, db, budget);
+  remember(db);
+  return readOnly ? db : cloneObj(db);
 }
-
 function publicState(db) {
   return {ok: true, cloud: true, initialized: Boolean(db), version: db?.version || 0, updated_at: db?.updated_at || null,
     db: db ? {papers: db.papers, rules: db.rules, rules_calibration_version:db.rules_calibration_version, students: db.students, ...(db.syllabuses ? {syllabuses:db.syllabuses} : {}), protected: false, leader_locked: Boolean(db.leader_locked), mp_config: db.mp_config || BaofenStateModel.defaultMpConfig(), mp_sync_logs: (db.mp_sync_logs || []).slice(0,30).map(x=>({at:x.at,status:x.status,reason_code:x.reason_code,detected_month:x.detected_month}))} : null};
 }
 
-function scheduleCheckpoint(store, dbSnapshot, context, forceSync = false) {
-  const ver = dbSnapshot.version || 0;
-  if (ver <= __latestCheckpointedVersion) return null;
-  __latestCheckpointedVersion = ver;
-  const task = store.setJSON(STATE_KEY, dbSnapshot, writeOptions).catch(err => {
-    console.warn("共享状态检查点稍后重建", err?.code || "WRITE_ERROR");
-  });
-  if (!forceSync && context && typeof context.waitUntil === "function") {
-    context.waitUntil(task);
-    return null;
-  }
-  return task;
-}
-
 async function processRequest(store, method, body, context, sinceVersion = 0) {
-  let db = await readState(store);
+  const budget = {left:30};
+  const cached=hot;
+  if(method==="GET" && sinceVersion>0 && cached?.version===sinceVersion &&
+     cached.rules_calibration_version===BaofenStateModel.rulesCalibrationVersion &&
+     !await store.get(journalKey(sinceVersion+1),strongJSON)) {
+    return {ok:true,cloud:true,initialized:true,unchanged:true,version:cached.version,updated_at:cached.updated_at};
+  }
+  const requestId = typeof body?.request_id==="string" && /^[a-f0-9]{24}$/.test(body.request_id) ? body.request_id : null;
+  let db = await readState(store, method === "GET",budget);
   if (!db && method === "GET") return publicState(null);
   if (!db) {
     if (body.action!=="init_seed") rejectRequest(503,"教师工作区尚未初始化");
@@ -859,12 +921,14 @@ async function processRequest(store, method, body, context, sinceVersion = 0) {
     } catch (err) {
       if (err.code !== "PRECONDITION_FAILED") throw err;
     }
-    __hotState = null;
-    db = await readState(store);
+    hot = null;
+    db = await readState(store, false,budget);
   }
-  for (let retry = 0; retry < 18; retry++) {
+  for (let retry = 0; retry < 12; retry++) {
+    if (requestId && db.recentRequests?.includes(requestId)) return publicState(db);
     let event;
     if (db.rules_calibration_version !== BaofenStateModel.rulesCalibrationVersion) {
+      db = cloneObj(db);
       const migrated = {rules: db.rules, rules_calibration_version:db.rules_calibration_version};
       BaofenStateModel.migrateRules(migrated);
       event = {action:"calibrate_rules", rules_calibration_version:migrated.rules_calibration_version, ...(migrated.rules === db.rules ? {} : {rules:migrated.rules})};
@@ -872,6 +936,8 @@ async function processRequest(store, method, body, context, sinceVersion = 0) {
       if (sinceVersion > 0 && db.version === sinceVersion) {
         return {ok: true, cloud: true, initialized: true, unchanged: true, version: db.version, updated_at: db.updated_at || null};
       }
+      if(sinceVersion && new URL(context.request.url).searchParams.get("delta")==="1")
+        return studentDelta(db,sinceVersion) || publicState(db);
       return publicState(db);
     } else if (body.action === "init_seed") {
       const missing = [...BaofenStateModel.official].filter(id => !db.papers.some(p => p.id === id));
@@ -887,34 +953,36 @@ async function processRequest(store, method, body, context, sinceVersion = 0) {
       event = await BaofenStateModel.prepare(db, body);
     }
     const revision = {event, updated_at: Date.now()};
+    if (requestId && event.action !== "calibrate_rules") revision.request_id = requestId;
     try {
       await store.setJSON(journalKey(db.version + 1), revision, {...writeOptions, onlyIfNew: true});
     } catch (err) {
       if (err.code !== "PRECONDITION_FAILED") throw err;
-      // Fast delta-only catch-up + jitter backoff (10x faster than full checkpoint re-read)
-      const jitterMs = 15 + Math.floor(Math.random() * Math.min(260, 24 * (retry + 1)));
-      await new Promise(r => setTimeout(r, jitterMs));
-      const advanced = await replayDelta(store, db);
-      if (advanced === 0) {
-        __hotState = null;
-        db = await readState(store);
+      await new Promise(resolve=>setTimeout(resolve,20+Math.random()*Math.min(900,100*2**retry)));
+      if (budget.left < 6) throw busy();
+      if (await store.get(journalKey(db.version+8),strongJSON)) {
+        const latest=await latestSnapshot(store);
+        if (latest?.version>db.version) db=latest;
+        budget.left-=2;
       }
+      db = await catchUp(store, db, budget);
       continue;
     }
+    recordRequest(db,revision);
+    indexChange(db.version+1,event);
     BaofenStateModel.apply(db, event);
     db.version++;
     db.updated_at = revision.updated_at;
-    __hotState = { db: cloneObj(db), at: Date.now() };
-
-    const shouldCheckpoint = (db.version % 5 === 0) || CHECKPOINT_ACTIONS.has(event.action);
-    if (shouldCheckpoint) {
-      const pending = scheduleCheckpoint(store, cloneObj(db), context, false);
-      if (pending) await pending;
+    remember(db);
+    if (db.version % 8 === 0) {
+      const task = checkpoint(store, db).catch(()=>console.warn("检查点写入失败，保留日志"));
+      if (typeof context?.waitUntil === "function") context.waitUntil(task);
+      else await task;
     }
-    if (event.action === "calibrate_rules" && method !== "GET") continue;
+    if (event.action === "calibrate_rules" && method !== "GET") {db=cloneObj(db);continue;}
     return publicState(db);
   }
-  throw Object.assign(new Error("当前同时保存人数较多，请 2 秒后点击重试"), {status: 409});
+  throw busy();
 }
 const adminActions = new Set(["set_mp_config","set_leader_lock","update_rules","replace_all","delete_paper","delete_student","upsert_syllabuses"]);
 export async function onRequest(context) {

@@ -148,19 +148,30 @@
     return changed;
   }
   async function cloudRequest(payload, sinceVersion = 0) {
-    const url = (!payload && sinceVersion > 0) ? `/api/cloud-state?since=${encodeURIComponent(sinceVersion)}` : "/api/cloud-state";
+    const url = (!payload && sinceVersion > 0) ? `/api/cloud-state?since=${encodeURIComponent(sinceVersion)}&delta=1` : "/api/cloud-state";
     const opts = payload ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)} : {};
-    let resp;
-    try {
-      resp = await origFetch(url, {...opts, cache: "no-store"});
-    } catch (err) {
-      throw Object.assign(new Error("云端连接中断，请恢复连接后重试"), {status: 503});
+    if (opts.body && new TextEncoder().encode(opts.body).length > 1000000)
+      throw Object.assign(new Error("提交超过 1 MB，请拆分文件后再提交"),{status:413});
+    for (let attempt=0; ; attempt++) {
+      const controller=new AbortController();
+      const timeout=setTimeout(()=>controller.abort(),15000);
+      try {
+        const resp=await origFetch(url,{...opts,cache:"no-store",signal:controller.signal});
+        const data=await resp.json().catch(()=>null);
+        if (resp.ok && data?.ok && data.cloud) return data;
+        const status=resp.ok?502:resp.status;
+        const conflict=status===409 && data?.detail && data.code!=="WRITE_CONFLICT" &&
+          /记录已|草稿|刷新|其他老师|已有变化|重新核对|已存在|重新预览|已提交|同名/.test(data.detail);
+        throw Object.assign(new Error(data?.detail || "云端暂不可用"),{status,conflict});
+      } catch (e) {
+        const status=e.status||503;
+        if (attempt>=3 || e.conflict || !(status>=500 || [408,409,429].includes(status))) {
+          if (e.status) throw e;
+          throw Object.assign(new Error("云端连接中断，请恢复连接后重试"),{status});
+        }
+      } finally { clearTimeout(timeout); }
+      await new Promise(r=>setTimeout(r,(200+Math.random()*500)*2**attempt));
     }
-    const data = await resp.json().catch(() => null);
-    if (!resp.ok || !data?.ok || !data.cloud) {
-      throw Object.assign(new Error(resp.status === 401 ? "云端需要登录，请重新验证访问权限后重试" : data?.detail || "云端同步不可用"), {status: resp.ok ? 404 : resp.status});
-    }
-    return data;
   }
   let inFlightPull = null;
   async function pullFromCloud(refresh = false, silent = false) {
@@ -180,6 +191,10 @@
       try {
         const since = (DB.cloudBound && DB.version > 0 && !refresh) ? DB.version : (DB.cloudBound && silent && DB.version > 0 ? DB.version : 0);
         let data = await cloudRequest(null, since);
+        if(data.students && !data.db) {
+          if(!DB.cloudBound || data.from!==DB.version) return true;
+          data.db={...DB,students:{...DB.students,...data.students}};
+        }
         if (data.unchanged) {
           adoptCloud(data);
           if (refresh && !silent && typeof toast === "function") toast("已是云端最新数据", "success");
@@ -215,12 +230,14 @@
     return inFlightPull;
   }
   window.syncFromCloud = (refresh = true) => pullFromCloud(refresh, false);
-  // Lightweight multi-teacher live sync: checks ?since=version (95B when unchanged) every 25s while visible
-  setInterval(() => {
-    if (document.visibilityState === "visible" && CLOUD.enabled && !CLOUD.unavailable && !inFlightPull && Date.now() - CLOUD.lastPullAt > 24000) {
-      pullFromCloud(true, true);
-    }
-  }, 25000);
+  // Refresh a deferred view even when the next poll has no new revision.
+  setInterval(async () => {
+    if (document.visibilityState !== "visible" || !isShared() || inFlightPull) return;
+    try {
+      if (Date.now()-CLOUD.lastPullAt>800) await pullFromCloud(true,true);
+      if (window.baofenRefreshPending && !window.baofenEditing?.()) await refreshSharedViews();
+    } catch(err) {window.baofenRefreshPending=true;CLOUD.lastError=err;updateCloudStatusUI();}
+  }, 3000+Math.random()*450);
   async function refreshPreviewState() {
     if (isShared() && !await pullFromCloud(false)) {
       throw CLOUD.lastError || Object.assign(new Error("无法读取云端最新数据"), {status:503});
@@ -301,7 +318,8 @@
     if (!CLOUD.checked) await pullFromCloud();
     if (isShared()) {
       try {
-        const data = await cloudRequest(payload);
+        if (!CLOUD.enabled) throw CLOUD.lastError || new Error("云端尚未同步，请重试");
+        const data = await cloudRequest({...payload,request_id:payload.request_id || uniqueId("")});
         adoptCloud(data);
       } catch (err) {
         if (err.status >= 500 || err.status === 401 || err.status === 404 && !CLOUD.enabled) {
@@ -1003,8 +1021,13 @@
   function matchQuestionCols(headers, questions) {
     const mapping = {};
     const norm = headers.map((h, i) => [i, String(h || "").trim()]);
+    // Standard templates number columns sequentially, even when printed
+    // question numbers repeat across sections or contain subparts.
+    const byIndex=new Map(norm.map(([i,h])=>[h.replace(/\s+/g,""),i]));
+    const indexed=questions.every(q=>byIndex.has("第"+q.index+"题"));
     for (const q of questions) {
       const idx = q.index;
+      if(indexed){mapping[q.id]=byIndex.get("第"+idx+"题");continue;}
       const qnoAscii = String(q.qno).trim().replace(/（/g, "(").replace(/）/g, ")");
       let found = -1;
       for (const [ci, h] of norm) {
@@ -1103,6 +1126,7 @@
     return false;
   }
 
+  const exportLocks=new Set();
   // Intercept <a href="/api/export/..."> clicks globally
   document.addEventListener("click", (evt) => {
     const a = evt.target.closest && evt.target.closest("a[href]");
@@ -1111,7 +1135,12 @@
     const prefix=typeof baofenApiHref === "function" ? baofenApiHref("/api/export/") : "/api/export/";
     if (href.startsWith(prefix) || href.startsWith("/api/export/")) {
       evt.preventDefault();
-      handleExportUrl(href.startsWith(prefix) ? "/api/export/"+href.slice(prefix.length) : href);
+      if(exportLocks.has(href))return;
+      exportLocks.add(href);
+      const html=a.innerHTML;
+      a.setAttribute("aria-disabled","true");a.textContent="正在导出…";
+      const finish=()=>setTimeout(()=>{exportLocks.delete(href);a.removeAttribute("aria-disabled");a.innerHTML=html;},550);
+      Promise.resolve().then(()=>handleExportUrl(href.startsWith(prefix) ? "/api/export/"+href.slice(prefix.length) : href)).catch(e=>toast(e.message,"error")).finally(finish);
     }
   });
 
@@ -1126,6 +1155,7 @@
       headers: new Headers({ "Content-Type": "application/json; charset=utf-8" }),
       json: async () => obj,
       text: async () => JSON.stringify(obj),
+      blob: async () => new Blob([JSON.stringify(obj)], {type: "application/json;charset=utf-8"}),
     };
   }
 
@@ -1292,9 +1322,9 @@
         }
 
         const list = DB.students[pid] || [];
-        const foundIdx = payload.id ? list.findIndex((s) => s.id === payload.id) : -1;
+
         const stuObj = {
-          id: foundIdx >= 0 ? payload.id : uniqueId(pid + "_m"),
+          id: payload.id || payload.pending_id || uniqueId(pid + "_m"),
           paper_id: pid,
           name,
           grade_level: "高三",
@@ -1305,10 +1335,11 @@
           contract_score: cVal,
           note: "手动录入",
         };
-        await commitMutation({action: "upsert_student", paper_id: pid, student: stuObj, score_schema:payload.score_schema, base_student:payload.base_student, base_questions:payload.base_questions});
+        await commitMutation({action: "upsert_student", paper_id: pid, student: stuObj, create_only:!payload.id, request_id:payload.request_id, score_schema:payload.score_schema, base_student:payload.base_student, base_questions:payload.base_questions});
 
         const latestList = DB.students[pid] || list;
         const stored = latestList.find(s=>s.id===stuObj.id);
+        if(!stored) throw new Error("该记录已被删除，请核对成绩列表");
         const calc = calculateStudent(paper, stored.scores, DB.rules, cVal);
         const cohort = evaluateCohort(paper, latestList, DB.rules);
         return jsonResp({ student: stored, calc, cohort });
@@ -1320,7 +1351,7 @@
         const pid = decodeURIComponent(m[1]);
         const sid = decodeURIComponent(m[2]);
         const paper = DB.papers.find((p) => p.id === pid);
-        await commitMutation({action: "delete_student", paper_id: pid, student_id: sid});
+        await commitMutation({action: "delete_student", paper_id: pid, student_id: sid, base_student:init.body?JSON.parse(init.body).base_student:null});
         return jsonResp({ deleted: sid, cohort: evaluateCohort(paper, DB.students[pid], DB.rules) });
       }
 
@@ -1333,7 +1364,10 @@
         const fd = init.body;
         const file = fd.get("file");
         const mode = fd.get("mode") || "append";
-        const importVersion = DB.version;
+        const original=STATE.paperCache[pid];
+        const importVersion=original?.state_version??DB.version, originalRows=original?.students||DB.students[pid]||[];
+        if(original && JSON.stringify(original.paper.questions)!==JSON.stringify(paper.questions))
+          throw new Error("试卷细目已更新，请重新下载模板并核对");
         const sheetNameReq = (fd.get("sheet_name") || "").trim();
         const parsed = await parseXlsxFile(file);
 
@@ -1357,6 +1391,8 @@
         const paperCol = findCol(["试卷名称", "试卷"]);
         const contractCol = findCol(["期望分数", "合同分数", "合同保分", "签约分数", "目标保分"]);
         const qColMap = matchQuestionCols(headers, paper.questions);
+        if(mode!=="contract_only" && new Set(Object.values(qColMap)).size!==Object.keys(qColMap).length)
+          return jsonResp({detail:"多个题目匹配到同一列，请使用本卷标准导入模板"},400);
 
         if (mode !== "contract_only" && Object.keys(qColMap).length === 0) {
           return jsonResp({ detail: `工作表“${chosen}”未匹配到任何小题列（请使用“第1题…第${paper.questions.length}题”表头或下载标准导入模板）` }, 400);
@@ -1376,13 +1412,13 @@
           existing.forEach((st) => {
             if (byName[st.name] !== undefined) updated++;
           });
-          await commitMutation({action: "patch_contracts", paper_id: pid, contracts: byName});
+          await commitMutation({action: "patch_contracts", paper_id: pid, contracts: byName, base_version:importVersion});
           return jsonResp({ sheet: chosen, mode, imported: updated, skipped_dup: 0, skipped_midterm: 0, matched_q_cols: Object.keys(qColMap).length, cohort: getCachedCohort(paper, DB.students[pid], DB.rules) });
         }
 
-        const signature=(name,scores)=>JSON.stringify([name,...paper.questions.map((q,i)=>[ScoreEngine.questionScore(q,i,scores),
+        const signature=(name,scores,cls,ct)=>JSON.stringify([name,cls||"",ct||"",...paper.questions.map((q,i)=>[ScoreEngine.questionScore(q,i,scores),
           ...(q.sub_questions||[]).map(sub=>ScoreEngine.childScore(sub,scores))])]);
-        const seen=new Set(existing.map(st=>signature(st.name,st.scores)));
+        const seen=new Set(existing.map(st=>signature(st.name,st.scores,st.class_name,st.class_type)));
         const newlyAdded = [];
         let imported = 0, skippedDup = 0, skippedMid = 0;
 
@@ -1403,7 +1439,7 @@
           }
           if(!Object.keys(rawScores).length)continue;
           const scores=BaofenStateModel.cleanStudent(paper,{scores:rawScores},null,true).scores;
-          const key=signature(nm,scores);
+          const key=signature(nm,scores,String(row[clsCol]||"").trim(),String(row[ctCol]||"").trim());
           if (seen.has(key)) {
             skippedDup++;
             continue;
@@ -1428,10 +1464,14 @@
         }
 
         if (mode === "replace") {
-          await commitMutation({action: "import_students", paper_id: pid, students: existing, base_version: importVersion, score_schema:2});
+          if (!imported) throw new Error("未读取到有效成绩，已取消整班替换");
+          await commitMutation({action: "import_students", paper_id: pid, students: existing, base_students:originalRows, base_questions:paper.questions, base_version: importVersion, score_schema:2});
         } else if (newlyAdded.length) {
           // Conflict-free atomic append: multiple teachers can Excel-import different classes simultaneously!
-          await commitMutation({action: "append_students", paper_id: pid, students: newlyAdded, score_schema:2});
+          await commitMutation({action: "append_students", paper_id: pid, students: newlyAdded, base_questions:paper.questions, score_schema:2});
+          const actual=new Set(DB.students[pid].map(s=>s.id));
+          imported=newlyAdded.filter(s=>actual.has(s.id)).length;
+          skippedDup+=newlyAdded.length-imported;
         }
         return jsonResp({
           sheet: chosen,
@@ -1528,7 +1568,7 @@
       // PUT /api/rules
       if (method === "PUT" && path === "/api/rules") {
         const leaderCode = decodeURIComponent(new Headers(init.headers || {}).get("X-Leader-Code") || "");
-        await commitMutation({action: "update_rules", rules: JSON.parse(init.body), leader_code: leaderCode, ...versionGuard});
+        await commitMutation({action: "update_rules", base_rules:STATE.bootstrap?.rules, rules: JSON.parse(init.body), leader_code: leaderCode, ...versionGuard});
         return jsonResp({ status: "ok", rules: DB.rules });
       }
 

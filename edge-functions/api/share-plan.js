@@ -139,6 +139,10 @@ function configuredSharePage(context) {
   if (!parsed.pathname.endsWith(".html")) parsed.pathname=parsed.pathname.replace(/\/$/,"")+"/share.html";
   return parsed.toString();
 }
+async function receiptHash(value) {
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join("");
+}
 export async function onRequest(context) {
   const req=context.request, method=req.method.toUpperCase();
   try {
@@ -154,7 +158,17 @@ export async function onRequest(context) {
     }
     if (method!=="POST") return jsonResp({detail:"不支持的请求方式"},405);
     await requireStaff(context);verifyWriteOrigin(context);
-    const clean=shareView(parseBody(await limitedBody(req,260000))), now=Date.now();
+    const body=parseBody(await limitedBody(req,260000));
+    if(body?.action==="revoke" && /^jh[a-f0-9]{32}$/.test(body.id) && typeof body.receipt==="string"){
+      const store=getStrongStore(context),key="shares/"+body.id+".json",opts={type:"json",consistency:"strong"};
+      const prior=await store.get(key,opts);
+      if(!prior || prior.receipt_hash!==await receiptHash(body.receipt))return jsonResp({ok:false},403);
+      await store.delete(key);
+      return jsonResp({ok:true,removed:(await store.get(key,opts))===null});
+    }
+    const clean=shareView(body), now=Date.now();
+    const receipt=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+    clean.receipt_hash=await receiptHash(receipt);
     const page=configuredSharePage(context);
     const store=getStrongStore(context), created_at=new Date(now).toISOString(), expires_at=new Date(now+MAX_AGE_MS).toISOString();
     for (let i=0;i<3;i++) {
@@ -162,7 +176,7 @@ export async function onRequest(context) {
       try { await store.setJSON("shares/"+id+".json",{...clean,id,version:2,created_at,expires_at},{cacheControl:"no-store",onlyIfNew:true}); }
       catch(err){if(err.code==="PRECONDITION_FAILED")continue;throw err;}
       const url=page+"?share="+id;
-      return jsonResp({ok:true,id,url,expires_at});
+      return jsonResp({ok:true,id,url,expires_at,receipt});
     }
     rejectRequest(503,"暂时无法生成分享");
   } catch(err){return jsonResp({ok:false,detail:err.status?err.message:"分享服务暂时不可用"},err.status||500);}
