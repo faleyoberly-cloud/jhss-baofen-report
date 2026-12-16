@@ -910,17 +910,17 @@ function renderWsManualTab(paper) {
             </div></details>
           </div>
           <div class="student-meta-grid">
-            <div class="field"><label for="draftName">学员姓名</label><input class="input" id="draftName" placeholder="必填" value="${esc(draft.name)}" oninput="STATE.draft.name=this.value" /></div>
+            <div class="field"><label for="draftName">学员姓名</label><input class="input" id="draftName" onkeydown="startScoreEntry(event)" placeholder="必填" value="${esc(draft.name)}" oninput="STATE.draft.name=this.value" /></div>
             <div class="field"><label for="draftClassType">班型</label>
               <select class="input" id="draftClassType" onchange="STATE.draft.class_type=this.value">
                 ${["卓越", "领航", "腾飞", "乘风", "修远", "非在读", ""].map(ct => `<option value="${ct}" ${ct === draft.class_type ? "selected" : ""}>${ct || "其他"}</option>`).join("")}
               </select>
             </div>
-            <div class="field"><label for="draftClassName">所在班级</label><input class="input" id="draftClassName" placeholder="选填" value="${esc(draft.class_name)}" oninput="STATE.draft.class_name=this.value" /></div>
-            <div class="field"><label for="draftContract">实际保分目标</label><input class="input" id="draftContract" placeholder="选填" value="${esc(draft.contract_score)}" oninput="STATE.draft.contract_score=this.value;refreshLiveDraftPanel()" /></div>
+            <div class="field"><label for="draftClassName">所在班级</label><input class="input" id="draftClassName" onkeydown="startScoreEntry(event)" placeholder="选填" value="${esc(draft.class_name)}" oninput="STATE.draft.class_name=this.value" /></div>
+            <div class="field"><label for="draftContract">实际保分目标</label><input class="input" id="draftContract" onkeydown="startScoreEntry(event)" placeholder="选填" value="${esc(draft.contract_score)}" oninput="STATE.draft.contract_score=this.value;refreshLiveDraftPanel()" /></div>
           </div>
         </section>
-        <div class="entry-group-heading"><h2>逐题录分</h2><span><span class="entry-key-hint">回车下一题 · F 满分 · 0 零分　</span>空题按 0 分测算</span></div>
+        <div class="entry-group-heading"><h2>逐题录分</h2><span><span class="entry-key-hint">方向键移格 · 回车下一题 · F 或超分取满分　</span>空题按 0 分测算</span></div>
         ${entryFilterBar()}
         ${Array.from(groups, ([section, qs], index) => {
           const full = qs.reduce((sum, q) => sum + Number(q.score), 0);
@@ -1010,10 +1010,102 @@ function updateSingleEntryCard(input, group) {
   group.dataset.complete = String(count === inputs.length);
 }
 
+function normalizeEntryScore(input) {
+  const raw = input.value.trim();
+  // Leave partial decimals like "0." alone while typing.
+  if (raw && Number.isFinite(+raw) && +raw > +input.dataset.full) input.value = input.dataset.full;
+}
+
+function stepScore(event,input) {
+  if (event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey) return false;
+  if (event.altKey) {
+    const split=input.closest(".q-card").querySelector(".split-entry");
+    if (event.key !== "ArrowDown" || !split || !input.matches(".q-score-input")) return false;
+    event.preventDefault();
+    split.open=true;
+    split.querySelector(".sub-entry:not([hidden]) input")?.focus();
+    return true;
+  }
+  const key = event.key;
+  if (!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Enter"].includes(key)) return false;
+  event.preventDefault();
+  if (input.validity.customError) { input.reportValidity(); return true; }
+  const backward = key === "ArrowLeft" || key === "ArrowUp" || (key === "Enter" && event.shiftKey);
+  const vertical = key === "ArrowUp" || key === "ArrowDown";
+  const layout = input.closest(".entry-layout");
+  const fromChild = input.matches(".sub-entry-input");
+  const precise = fromChild || (!input.closest(".q-card").querySelector(".split-entry") && layout.dataset.childWalk === "true");
+  layout.dataset.childWalk = String(precise);
+  const fields = [];
+  for (const card of layout.querySelectorAll(".entry-group:not([hidden]) .q-card:not([hidden])")) {
+    const parent = card.querySelector(".q-score-input");
+    const split = card.querySelector(".split-entry");
+    const detailed = split && (split.open || parent.readOnly || (precise && parent.value === ""));
+    if (parent === input || (!parent.readOnly && !detailed)) fields.push(parent);
+    if (detailed) fields.push(...split.querySelectorAll(".sub-entry:not([hidden]) .sub-entry-input:not(:disabled)"));
+  }
+  const pos = fields.indexOf(input);
+  if (pos < 0) return true;
+  const direction = backward ? -1 : 1;
+  let next = fields[pos + direction];
+  if (vertical) {
+    // Use rendered rows, not a fixed desktop column count. Cross section
+    // boundaries in question order, including still collapsed sections.
+    const grid = input.closest(".sub-entry-grid,.q-grid");
+    const cell = el => el.closest(".sub-entry,.q-card").getBoundingClientRect();
+    const start = cell(input);
+    let rowY, distance = Infinity;
+    for (let i=pos+direction; fields[i]; i+=direction) {
+      const candidate = fields[i];
+      if (candidate.closest(".sub-entry-grid,.q-grid") !== grid) break;
+      const box = cell(candidate);
+      if (!box.width || Math.abs(box.top-start.top)<2) continue;
+      if (rowY !== undefined && Math.abs(rowY-box.top)>2) break;
+      rowY = box.top;
+      const diff = Math.abs(box.left-start.left);
+      if (diff < distance) { distance=diff; next=candidate; }
+    }
+    if (rowY === undefined) {
+      let i=pos+direction;
+      while (fields[i] && fields[i].closest(".sub-entry-grid,.q-grid")===grid) i+=direction;
+      next=fields[i];
+    }
+  }
+  if (next) {
+    next.closest(".entry-group").open = true;
+    const split = next.closest(".split-entry");
+    if (split) split.open = true;
+    next.focus({preventScroll:true});
+    next.select();
+    next.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});
+  } else if (key === "Enter" && !backward) {
+    if (_livePanelRaf) { cancelAnimationFrame(_livePanelRaf); _livePanelRaf=0; refreshLiveDraftPanel(); }
+    const selector = matchMedia("(max-width: 768px)").matches ? ".entry-live-save" : '#liveDraftPanel button[onclick="saveDraftStudent(false)"]';
+    layout.querySelector(selector)?.focus();
+  }
+  return true;
+}
+
+
+function startScoreEntry(event) {
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+  const layout = event.target.closest(".entry-layout");
+  const card = layout.querySelector(".entry-group:not([hidden]) .q-card:not([hidden])");
+  if (!card) return;
+  event.preventDefault();
+  card.closest(".entry-group").open=true;
+  const input=card.querySelector(".q-score-input");
+  if (input.readOnly) {
+    card.querySelector(".split-entry").open=true;
+    card.querySelector(".sub-entry:not([hidden]) input")?.focus();
+  } else input.focus();
+}
+
 function onDraftScoreChange(input) {
   const group = input.closest(".entry-group");
   if(input.readOnly)return;
   const { id, full } = input.dataset;
+  normalizeEntryScore(input);
   const raw = input.value.trim();
   input.setCustomValidity(raw && (!Number.isFinite(+raw)||+raw<0||+raw>Number(full)) ? "请填写 0 到 "+full+" 之间的分数" : "");
   if (!input.validity.valid) return;
@@ -1036,7 +1128,7 @@ function commitDraftScore(input, nextFocus) {
   const group = input.closest(".entry-group");
   if (input.validity.customError) {input.reportValidity();return;}
   input.value = STATE.draft.scores[input.dataset.id] ?? "";
-  if (group.dataset.justCompleted && !group.querySelector(".split-entry")) {
+  if (group.dataset.justCompleted && !group.contains(nextFocus) && !group.querySelector(".split-entry")) {
     delete group.dataset.justCompleted;
     group.open = false;
     const next = group.nextElementSibling;
@@ -1046,29 +1138,12 @@ function commitDraftScore(input, nextFocus) {
 }
 
 function onDraftKey(event, input) {
-  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
-  const key = event.key;
-  if(input.readOnly && key!=="Enter")return;
-  const allSelected = input.selectionStart === 0 && input.selectionEnd === input.value.length;
-  if (key.toLowerCase() === "f" || (key === "0" && allSelected)) {
+  if (stepScore(event,input) || input.readOnly || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key.toLowerCase() === "f") {
     event.preventDefault();
-    input.value = key === "0" ? "0" : input.dataset.full;
+    input.value = input.dataset.full;
     onDraftScoreChange(input);
     input.select();
-    return;
-  }
-  if (key !== "Enter") return;
-  event.preventDefault();
-  const inputs = Array.from(input.closest(".entry-layout").querySelectorAll(".entry-group:not([hidden]) .q-card:not([hidden]) .q-score-input"));
-  const next = inputs[inputs.indexOf(input) + 1];
-  commitDraftScore(input);
-  if (next) {
-    next.closest(".entry-group").open = true;
-    next.focus();
-    next.select();
-  } else {
-    const save = matchMedia("(max-width: 768px)").matches ? ".entry-live-save" : "#liveDraftPanel button";
-    document.querySelector(save)?.focus();
   }
 }
 

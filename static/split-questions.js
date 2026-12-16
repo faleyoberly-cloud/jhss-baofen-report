@@ -69,7 +69,7 @@ const SplitQuestions = (()=>{
   function exact(q){return kids(q).some(c=>valid(STATE.draft.scores[c.id]));}
   function subtotal(q){return val(kids(q).reduce((n,c)=>n+(valid(STATE.draft.scores[c.id])?Math.min(Number(c.score),Math.max(0,Number(STATE.draft.scores[c.id]))):0),0));}
   function childEntry(c){
-    return `<div class="sub-entry tone-${levels.indexOf(c.difficulty)+1}" data-child-id="${esc(c.id)}"><div><label for="qin_${esc(c.id)}">第 ${esc(c.qno)} 题 <small>/ ${c.score}</small></label><span class="entry-tier">${esc(c.difficulty)}</span><button type="button" class="question-detail" data-sub-preview>详情</button></div><div><input type="text" inputmode="decimal" class="sub-entry-input num" id="qin_${esc(c.id)}" data-id="${esc(c.id)}" data-full="${c.score}" value="${esc(STATE.draft.scores[c.id]??"")}" placeholder="—" aria-label="第 ${esc(c.qno)} 题得分" onfocus="this.select()"><span>${[[1,"满"],[.5,"半"],[0,"0分"]].map(([f,s])=>`<button type="button" data-sub-fraction="${f}" aria-label="第 ${esc(c.qno)} 题${s}">${s}</button>`).join("")}</span></div></div>`;
+    return `<div class="sub-entry tone-${levels.indexOf(c.difficulty)+1}" data-child-id="${esc(c.id)}"><div><label for="qin_${esc(c.id)}">第 ${esc(c.qno)} 题 <small>/ ${c.score}</small></label><span class="entry-tier">${esc(c.difficulty)}</span><button type="button" class="question-detail" data-sub-preview>详情</button></div><div><input type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" class="sub-entry-input num" id="qin_${esc(c.id)}" data-id="${esc(c.id)}" data-full="${c.score}" value="${esc(STATE.draft.scores[c.id]??"")}" placeholder="—" aria-label="第 ${esc(c.qno)} 题得分" onfocus="this.select()"><span>${[[1,"满"],[.5,"半"],[0,"0分"]].map(([f,s])=>`<button type="button" data-sub-fraction="${f}" aria-label="第 ${esc(c.qno)} 题${s}">${s}</button>`).join("")}</span></div></div>`;
   }
   function entry(q){
     const cs=kids(q);if(!cs.length)return "";
@@ -85,12 +85,13 @@ const SplitQuestions = (()=>{
     card.dataset.precise=String(precise);
     card.querySelectorAll(".sub-entry").forEach(row=>{
       const id=row.dataset.childId,input=row.querySelector("input"),v=scores[id];
-      if(input!==document.activeElement)input.value=v??"";
+      if(input!==document.activeElement && !input.validity.customError)input.value=v??"";
       row.querySelectorAll("[data-sub-fraction]").forEach(b=>b.setAttribute("aria-pressed",String(valid(v)&&val(Number(b.dataset.subFraction)*Number(input.dataset.full))===v)));
     });
   }
   function setChild(input,commit=false){
     const card=input.closest(".q-card"),q=parentForCard(card),s=STATE.draft.scores;
+    normalizeEntryScore(input);
     const value=input.value.trim();
     input.setCustomValidity(value && (!valid(value)||+value<0||+value>+input.dataset.full)?"请核对小题满分":"");
     if(input.validity.customError){if(commit)input.reportValidity();return;}
@@ -122,6 +123,12 @@ const SplitQuestions = (()=>{
     if(input.validity.customError)input.reportValidity();
     else input.value=STATE.draft.scores[input.dataset.id]??"";
   }});
-  document.addEventListener("keydown",e=>{const el=e.target;if(!el.matches(".sub-entry-input")||e.isComposing)return;if(e.key==="Enter"){e.preventDefault();const inputs=Array.from(el.closest(".sub-entry-grid").querySelectorAll("input"));inputs[inputs.indexOf(el)+1]?.focus();}else if(e.key.toLowerCase()==="f"&&!e.ctrlKey&&!e.metaKey){e.preventDefault();quickChild(el,1);}});
+  document.addEventListener("keydown",event=>{
+    const input=event.target;
+    if(!input.matches(".sub-entry-input") || event.isComposing || stepScore(event,input))return;
+    if(event.key.toLowerCase()==="f" && !event.ctrlKey && !event.metaKey && !event.altKey){
+      event.preventDefault();quickChild(input,1);input.select();
+    }
+  });
   return {editor,entry,refresh,setChild,kids,exact};
 })();

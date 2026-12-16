@@ -904,9 +904,14 @@ function publicState(db) {
 async function processRequest(store, method, body, context, sinceVersion = 0) {
   const budget = {left:30};
   const cached=hot;
-  if(method==="GET" && sinceVersion>0 && cached?.version===sinceVersion &&
+  if(method==="GET" && cached && sinceVersion<=cached.version &&
      cached.rules_calibration_version===BaofenStateModel.rulesCalibrationVersion &&
-     !await store.get(journalKey(sinceVersion+1),strongJSON)) {
+     !await store.get(journalKey(cached.version+1),strongJSON)) {
+    if (sinceVersion !== cached.version) {
+      if (sinceVersion && new URL(context.request.url).searchParams.get("delta")==="1")
+        return studentDelta(cached,sinceVersion) || publicState(cached);
+      return publicState(cached);
+    }
     return {ok:true,cloud:true,initialized:true,unchanged:true,version:cached.version,updated_at:cached.updated_at};
   }
   const requestId = typeof body?.request_id==="string" && /^[a-f0-9]{24}$/.test(body.request_id) ? body.request_id : null;
@@ -985,7 +990,45 @@ async function processRequest(store, method, body, context, sinceVersion = 0) {
   throw busy();
 }
 const adminActions = new Set(["set_mp_config","set_leader_lock","update_rules","replace_all","delete_paper","delete_student","upsert_syllabuses"]);
+// Negotiate content-addressed parts of the immutable seed. Only a byte-for-byte
+// match can be omitted. No client data participates in the stored revision.
+async function stateResponse(result, request, started) {
+  const ready = Date.now();
+  const known = request.headers.get("X-Baofen-Parts");
+  if (result.db && known && known.length <= 4200 && /^[a-f0-9]{64}(,[a-f0-9]{64}){0,62}$/.test(known)) {
+    try {
+      const hashes = new Set(known.split(","));
+      const refs = [];
+      const db = result.db;
+      const packed = {...db, papers:db.papers.slice(), students:{...db.students}};
+      async function match(group, key, item) {
+        const text = JSON.stringify(item);
+        if (!text || text.length < 256) return;
+        const bytes = new TextEncoder().encode(text);
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+        const id = Array.from(digest, x=>x.toString(16).padStart(2,"0")).join("");
+        if (!hashes.has(id)) return;
+        if (group === "syllabuses") packed.syllabuses = null;
+        else packed[group][key] = null;
+        refs.push([group,key,id]);
+      }
+      const jobs = [match("syllabuses",0,db.syllabuses)];
+      db.papers.slice(0,24).forEach((paper,i)=>{
+        jobs.push(match("papers",i,paper));
+        if (paper.id.startsWith("summer_") && Object.hasOwn(db.students,paper.id))
+          jobs.push(match("students",paper.id,db.students[paper.id]));
+      });
+      await Promise.all(jobs);
+      if (refs.length) result = {...result,db:undefined,packed,refs};
+    } catch (_) { /* Missing crypto or an unsupported value: send ordinary JSON. */ }
+  }
+  const response = jsonResp(result);
+  response.headers.set("Server-Timing","state;dur="+(ready-started)+", encode;dur="+(Date.now()-ready));
+  return response;
+}
+
 export async function onRequest(context) {
+  const started = Date.now();
   const req=context.request, method=req.method.toUpperCase();
   if (method!=="GET" && method!=="POST") return jsonResp({detail:"不支持的请求方式"},405);
   try {
@@ -1000,6 +1043,6 @@ export async function onRequest(context) {
     if (adminActions.has(body?.action) || (body?.action==="update_questions" && BaofenStateModel.official.has(body.paper_id))) await requireStaff(context,true);
     const since=Number(new URL(req.url).searchParams.get("since"));
     const result=await processRequest(getStrongStore(context),method,body,context,Number.isSafeInteger(since)&&since>0?since:0);
-    return jsonResp(result);
+    return await stateResponse(result,req,started);
   } catch(err){return jsonResp({ok:false,detail:err.status?err.message:"云端数据服务暂时不可用"},err.status||500);}
 }

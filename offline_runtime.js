@@ -147,17 +147,87 @@
     updateCloudStatusUI();
     return changed;
   }
+  // Keep an immutable serialized copy. Never restore a paper from a mutable draft.
+  let partIndex;
+  function seedParts() {
+    if (!partIndex) partIndex = (async () => {
+      const parts = new Map();
+      if (!globalThis.crypto?.subtle) return parts;
+      const seed = window.__OFFLINE_DB__;
+      const values = [seed.syllabuses, ...seed.papers.slice(0,24),
+        ...Object.entries(seed.students || {}).filter(([id])=>id.startsWith("summer_")).slice(0,24).map(([,rows])=>rows)];
+      await Promise.all(values.map(async item=>{
+        const text = JSON.stringify(item);
+        if (!text || text.length < 256) return;
+        const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+        const id = Array.from(new Uint8Array(hash), x=>x.toString(16).padStart(2,"0")).join("");
+        parts.set(id,text);
+      }));
+      return parts;
+    })().catch(()=>new Map());
+    return partIndex;
+  }
+  function expandState(data, parts) {
+    if (!data?.packed) return data;
+    const db = data.packed;
+    for (const [group,key,id] of data.refs) {
+      if (!parts.has(id)) throw Error("本机基础数据与云端不一致");
+      const item = JSON.parse(parts.get(id));
+      if (group === "syllabuses" && db.syllabuses === null) db.syllabuses = item;
+      else if ((group === "papers" || group === "students") && Object.hasOwn(db[group],key) && db[group][key] === null)
+        db[group][key] = item;
+      else throw Error("云端数据引用无效");
+    }
+    if (db.papers.includes(null) || Object.values(db.students).includes(null) || db.syllabuses === null)
+      throw Error("云端数据不完整");
+    data.db = db;
+    delete data.packed;
+    delete data.refs;
+    return data;
+  }
+  async function fetchCloudJSON(url, opts) {
+    // A slow but active transfer must not share a 15 s budget with storage and TLS.
+    const controller = new AbortController();
+    let idle;
+    const arm = ms => {
+      clearTimeout(idle);
+      idle = setTimeout(()=>controller.abort(),ms);
+    };
+    const limit = setTimeout(()=>controller.abort(),60000);
+    try {
+      arm(30000);
+      const resp = await origFetch(url,{...opts,cache:"no-store",signal:controller.signal});
+      arm(20000);
+      if (!resp.body?.getReader) return [resp,await resp.json().catch(()=>null)];
+      const reader = resp.body.getReader(), decoder = new TextDecoder();
+      let text = "";
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        arm(20000);
+        text += decoder.decode(chunk.value,{stream:true});
+      }
+      text += decoder.decode();
+      let data;
+      try { data = JSON.parse(text); } catch (_) { data = null; }
+      return [resp,data];
+    } finally { clearTimeout(idle); clearTimeout(limit); }
+  }
   async function cloudRequest(payload, sinceVersion = 0) {
     const url = (!payload && sinceVersion > 0) ? `/api/cloud-state?since=${encodeURIComponent(sinceVersion)}&delta=1` : "/api/cloud-state";
     const opts = payload ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)} : {};
     if (opts.body && new TextEncoder().encode(opts.body).length > 1000000)
       throw Object.assign(new Error("提交超过 1 MB，请拆分文件后再提交"),{status:413});
+    const parts = await seedParts();
+    const headers = {...opts.headers};
+    if (parts.size) headers["X-Baofen-Parts"] = [...parts.keys()].join(",");
     for (let attempt=0; ; attempt++) {
-      const controller=new AbortController();
-      const timeout=setTimeout(()=>controller.abort(),15000);
       try {
-        const resp=await origFetch(url,{...opts,cache:"no-store",signal:controller.signal});
-        const data=await resp.json().catch(()=>null);
+        const [resp,data] = await fetchCloudJSON(url,{...opts,headers});
+        if (data?.packed) {
+          try { expandState(data,parts); }
+          catch (error) { delete headers["X-Baofen-Parts"]; throw error; }
+        }
         if (resp.ok && data?.ok && data.cloud) return data;
         const status=resp.ok?502:resp.status;
         const conflict=status===409 && data?.detail && data.code!=="WRITE_CONFLICT" &&
@@ -169,12 +239,14 @@
           if (e.status) throw e;
           throw Object.assign(new Error("云端连接中断，请恢复连接后重试"),{status});
         }
-      } finally { clearTimeout(timeout); }
+      }
       await new Promise(r=>setTimeout(r,(200+Math.random()*500)*2**attempt));
     }
   }
+  const familyPage = () => new URLSearchParams(location.search).has("share") || location.hash.startsWith("#share-data=");
   let inFlightPull = null;
   async function pullFromCloud(refresh = false, silent = false) {
+    if (familyPage()) return false;
     if (inFlightPull) return inFlightPull;
     inFlightPull = (async () => {
       CLOUD.checked = true;
@@ -232,7 +304,7 @@
   window.syncFromCloud = (refresh = true) => pullFromCloud(refresh, false);
   // Refresh a deferred view even when the next poll has no new revision.
   setInterval(async () => {
-    if (document.visibilityState !== "visible" || !isShared() || inFlightPull) return;
+    if (familyPage() || document.visibilityState !== "visible" || !isShared() || inFlightPull) return;
     try {
       if (Date.now()-CLOUD.lastPullAt>800) await pullFromCloud(true,true);
       if (window.baofenRefreshPending && !window.baofenEditing?.()) await refreshSharedViews();
