@@ -6,7 +6,7 @@ const RulePresets = (() => {
   let pending = false;
 
   function original(id) {
-    return id === "default" ? STATE.bootstrap.default_rules : STATE.bootstrap.ermo_reference_rules;
+    return id === "default" ? STATE.bootstrap?.default_rules : STATE.bootstrap?.ermo_reference_rules;
   }
 
   function same(a, b) {

@@ -947,7 +947,7 @@ async function processRequest(store, method, body, context, sinceVersion = 0) {
     } else if (body.action === "init_seed") {
       const missing = [...BaofenStateModel.official].filter(id => !db.papers.some(p => p.id === id));
       const currentKeys = new Set((db.syllabuses || []).map(BaofenStateModel.syllabusKey));
-      const syllabuses = (body.seed?.syllabuses || []).filter(x=>!currentKeys.has(BaofenStateModel.syllabusKey(x)));
+      const syllabuses = (body.seed?.syllabuses || []).filter(x=>x?.grade==="高三" && !currentKeys.has(BaofenStateModel.syllabusKey(x)));
       const migrated=BaofenStateModel.migrateEnglish(db.papers,body.seed?.papers);
       const english=migrated?db.papers.find(p=>p.id==="summer_2026_english"):null;
       if (!missing.length && !syllabuses.length && !english) return publicState(db);
