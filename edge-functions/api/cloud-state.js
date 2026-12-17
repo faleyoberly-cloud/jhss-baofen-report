@@ -605,7 +605,7 @@ function patchConfig(current,patch) {
     if (!scoped && !guardedRules && body.base_version != null) check(body.base_version === db.version, "数据已更新，请刷新后重新确认", 409);
     if (action === "upsert_syllabuses") {
       check(Number.isSafeInteger(body.base_version), "请刷新后重新预览大纲", 409);
-      return {action, syllabuses:validateSyllabuses(body.syllabuses)};
+      return {action, syllabuses:validateSyllabuses(body.syllabuses), ...(body.replace ? {replace: true} : {})};
     }
     if (action === "replace_all") {
       check(Number.isSafeInteger(body.base_version), "请刷新后重新确认恢复", 409);
@@ -703,7 +703,7 @@ function patchConfig(current,patch) {
   function apply(db, e) {
     const pid = e.paper_id;
     switch (e.action) {
-      case "upsert_syllabuses": db.syllabuses = mergeSyllabuses(db.syllabuses, e.syllabuses); break;
+      case "upsert_syllabuses": db.syllabuses = e.replace ? e.syllabuses : mergeSyllabuses(db.syllabuses, e.syllabuses); break;
       case "add_builtins":
         if(e.english)db.papers[db.papers.findIndex(x=>x.id==="summer_2026_english")]=e.english;
         if (e.syllabuses?.length) db.syllabuses = mergeSyllabuses(db.syllabuses, e.syllabuses);

@@ -57,9 +57,9 @@ def build(output=OUTPUT, *, private_students=None):
         db["students"].update(json.loads(private_students.read_text(encoding="utf-8")))
     validate_papers(db["papers"], db["tags"])
     keys = {(s["subject"], s["grade"], s["tier"], s["term"]) for s in db["syllabuses"]}
-    assert len(keys) == len(db["syllabuses"]), "大纲索引重复"
+    assert len(keys) == len(db["syllabuses"]) == 40, "大纲索引重复或数量异常（应为 40 份高三大纲）"
     for subject in ("物理", "数学", "语文", "英语", "化学"):
-        for grade in (("高一", "高二", "高三") if subject == "物理" else ("高三",)):
+        for grade in ("高三",):
             for tier in ("卓越", "领航", "腾飞", "乘风"):
                 assert all((subject, grade, tier, term) in keys for term in ("2027 寒", "2027 春")), "大纲索引缺失"
     db.update(rules_calibration_version=RULES_CALIBRATION_VERSION, default_rules=DEFAULT_RULES, ermo_reference_rules=ERMO_REFERENCE_RULES, difficulty_levels=DIFFICULTY_LEVELS)
