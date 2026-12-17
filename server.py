@@ -467,6 +467,7 @@ class StudentUpsert(BaseModel):
     class_type: str = ""
     class_name: str = ""
     contract_score: Any = None
+    confirmed_target: Any = None
     scores: Dict[str, Any]
     score_schema: Optional[int] = None
     base_student: Optional[Dict[str, Any]] = None
@@ -827,6 +828,22 @@ def api_upsert_student(paper_id: str, payload: StudentUpsert):
     }
 
     previous=stu_list[found_idx] if found_idx is not None else None
+    fields_set = getattr(payload, "model_fields_set", getattr(payload, "__fields_set__", set()))
+    if "confirmed_target" in fields_set:
+        ct_raw = payload.confirmed_target
+        if ct_raw is not None and str(ct_raw).strip() != "":
+            s_ct = str(ct_raw).strip()
+            try:
+                ct_val = float(s_ct)
+                if ct_val.is_integer():
+                    ct_val = int(ct_val)
+            except ValueError:
+                ct_val = s_ct
+        else:
+            ct_val = None
+        stu_obj["confirmed_target"] = ct_val
+    elif previous and "confirmed_target" in previous:
+        stu_obj["confirmed_target"] = previous["confirmed_target"]
     _require(payload.base_questions is None or payload.base_questions == paper["questions"], "试卷细目已由其他老师修改。录分草稿已保留，请核对最新细目后再保存", 409)
     _require(payload.base_student is None or payload.base_student == previous, "该学生的记录已更新或删除。录分草稿已保留，请核对最新成绩后再保存", 409)
     if previous:

@@ -88,7 +88,11 @@ const ExpertCopy = (() => {
 
   function actualTargetOverride(paper, calc) {
     if (!paper || !calc) return null;
-    const raw = calc.contract_raw;
+    const isSummer = paper.category === "summer";
+    // 暑假卷原有 contract_score 仅为历史“原实际保分”（无计算依据），不直接覆盖新实际保分；
+    // 未在本系统确认新实际保分前，暑假卷与新卷一样默认导出 AI 推荐保分作为新实际分数。
+    const hasConfirmed = calc.confirmed_target !== null && calc.confirmed_target !== undefined && String(calc.confirmed_target).trim() !== "";
+    const raw = hasConfirmed ? calc.confirmed_target : (isSummer ? null : calc.contract_raw);
     if (raw === null || raw === undefined || String(raw).trim() === "") return null;
     const text = String(raw).trim();
     const subjRule = STATE.rules?.[paper.subject];

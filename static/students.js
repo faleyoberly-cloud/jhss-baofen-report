@@ -64,13 +64,22 @@ function studentDirectoryBody(model) {
   model.count = rows.length;
   if (!rows.length) return '<p class="directory-empty" role="status">没有符合条件的学生</p>';
   const oral = paper.subject === "英语" && +paper.full_mark === 140;
+  const isSummer = paper.category === "summer";
   const layout = model.layout || (compactStudentLayout.matches ? "cards" : "table");
+  const newActualCell = (c) => {
+    const { savedOv, effObj } = diagnosisActualMeta(paper, c);
+    return savedOv
+      ? `<b class="text-brand">${esc(effObj.displayShort)}</b><span class="actual-tag actual-tag-confirmed">已确认</span>`
+      : `<span>${esc(effObj.displayShort)}</span><span class="actual-tag actual-tag-ai">默认AI</span>`;
+  };
   if (layout === "cards") {
     return `<div class="student-cards">${rows.map(r => {
       const c = r.calc;
+      const { savedOv, effObj } = diagnosisActualMeta(paper, c);
       const meta = [`试卷 ${c.current_total}`];
       if (oral) meta.push(`折算口语 +${studentScore(c.listening_bonus)}`);
-      if (c.contract_num != null) meta.push(`实际 ${c.contract_num}`);
+      meta.push(`新实际 ${effObj.displayShort}${savedOv ? "" : " (默认AI)"}`);
+      if (isSummer && c.contract_num != null) meta.push(`原实际 ${c.contract_num}`);
       const badge = c.contract_diff != null || c.contract_raw === "不保分" ? diffPillHtml(c.contract_diff, c.contract_raw)
           : c.grade ? gradeBadgeHtml(c.grade) : "";
       return `<button type="button" class="student-card-row" data-student-id="${esc(r.student_id)}">
@@ -90,7 +99,7 @@ function studentDirectoryBody(model) {
   const tierTitles = ["①稳拿", "②中档", "③攻坚", "④压轴"];
   return `<div class="table-wrap directory-table" tabindex="0" aria-label="学生明细表，可左右滚动">
     <table class="data-table"><thead><tr>
-      <th class="left">学生姓名</th>${sortHeader("current_total","试卷得分")}${sortHeader("final_score","AI推荐保分")}${grade ? "<th>保分等第</th>" : ""}<th>快捷交付</th>${sortHeader("contract_num","实际保分")}${sortHeader("contract_diff","AI偏高/偏低")}
+      <th class="left">学生姓名</th>${sortHeader("current_total","试卷得分")}${sortHeader("final_score","AI推荐保分")}${grade ? "<th>保分等第</th>" : ""}<th>${isSummer ? "新实际保分" : "实际保分"}</th><th>快捷交付</th>${isSummer ? `${sortHeader("contract_num","原实际保分")}${sortHeader("contract_diff","AI偏高/偏低")}` : `${sortHeader("contract_diff","AI偏高/偏低")}`}
       ${oral ? "<th>折算口语</th>" : ""}<th>班型</th><th>序号</th>${classView ? "<th>得分率</th>" : ""}
       <th>卷面提分</th><th>落档区间</th>${tierTitles.map(t => `<th>${t}失分/回收</th>`).join("")}${classView ? "<th>管理</th>" : ""}
     </tr></thead><tbody>${rows.map((r, i) => {
@@ -98,11 +107,12 @@ function studentDirectoryBody(model) {
       const xlsxHref = baofenApiHref(`/api/export/student/${encodeURIComponent(paper.id)}/${encodeURIComponent(r.student_id)}`);
       return `<tr data-student-id="${esc(r.student_id)}"><td class="left"><button type="button" class="directory-student-name">${esc(r.name)}</button></td>
         <td>${c.current_total}</td><td><b class="text-brand">${c.final_score}</b>${RulePresets.badge(c)}</td>${grade ? `<td>${gradeBadgeHtml(c.grade)}</td>` : ""}
+        <td class="directory-new-actual">${newActualCell(c)}</td>
         <td class="directory-row-actions directory-deliver">
           <button type="button" class="row-plan-btn" data-record-action="plan">保分报告</button>
           <a class="row-xlsx-btn" href="${xlsxHref}" download title="导出该生逐题记录与汇总分析 Excel">个人表格</a>
         </td>
-        <td>${esc(c.contract_raw ?? "—")}</td><td>${diffPillHtml(c.contract_diff, c.contract_raw)}</td>
+        ${isSummer ? `<td>${esc(c.contract_raw ?? "—")}</td>` : ""}<td>${diffPillHtml(c.contract_diff, c.contract_raw)}</td>
         ${oral ? `<td>+${studentScore(c.listening_bonus)}</td>` : ""}
         <td>${esc(r.class_type || "—")}</td><td>${i+1}</td>${classView ? `<td>${(c.score_rate * 100).toFixed(0)}%</td>` : ""}
         <td>+${studentScore(c.recovered_score)}</td><td>${esc(c.band_label)}</td>${c.tiers.map(t => `<td>−${t.lost} / +${studentScore(t.recovered)}</td>`).join("")}
@@ -286,6 +296,8 @@ async function saveStudentActualContract(paperId, studentId, nextValue) {
   const data = await ensurePaperLoaded(paperId);
   const student = (data.students || []).find((s) => s.id === studentId);
   if (!student) throw new Error("未找到该学员原始成绩记录，请刷新后重试");
+  const isSummer = data.paper?.category === "summer";
+  const nextClean = nextValue === "" ? null : nextValue;
   const token = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
   const payload = {
     id: student.id,
@@ -295,7 +307,9 @@ async function saveStudentActualContract(paperId, studentId, nextValue) {
     student_no: student.student_no,
     note: student.note,
     scores: student.scores || {},
-    contract_score: nextValue === "" ? null : nextValue,
+    // 暑假卷保留历史“原实际保分”用于回测验证，新确认分数写入 confirmed_target
+    contract_score: isSummer ? (student.contract_score ?? null) : nextClean,
+    confirmed_target: nextClean,
     request_id: token,
     score_schema: 2,
     base_student: student,
@@ -414,6 +428,12 @@ function diagnosisReport({ paper, row, sandbox }) {
     ? `<span class="diagnosis-actual-status is-confirmed">✓ 已确认：${esc(effObj.displayShort)}${effObj.isAdjusted ? "（已微调）" : "（采用 AI 推荐）"}</span>`
     : `<span class="diagnosis-actual-status">未确认 · 默认按 AI 推荐导出</span>`;
   const initChanged = isActualDifferentFromAi(isGradeSubj, defaultInput, aiObj.aiRawValue);
+  const isSummer = paper.category === "summer";
+  const hasLegacyContract = c.contract_raw !== null && c.contract_raw !== undefined && String(c.contract_raw).trim() !== "";
+  const actualBoxTitle = isSummer ? "新实际保分确认（默认 AI 推荐 · 同步家长报告）" : "实际保分确认（同步家长报告）";
+  const actualContextHtml = isSummer
+    ? `<span>新实际保分 <b>${savedOv ? esc(effObj.displayShort) : `${esc(aiObj.aiShort)}（默认 AI）`}</b></span>${hasLegacyContract ? `<span>原实际保分（暑期） <b>${esc(formatActualLabel(paper, c.contract_raw))}</b> ${c.contract_diff != null ? diffPillHtml(c.contract_diff, c.contract_raw) : ""}</span>` : ""}`
+    : `<span>实际保分 <b>${savedOv ? esc(effObj.displayShort) : `${esc(aiObj.aiShort)}（默认 AI）`}</b> ${c.contract_diff != null ? diffPillHtml(c.contract_diff, c.contract_raw) : ""}</span>`;
   return `
     <div class="diagnosis-tools no-print">
       <span>个人保分诊断</span>
@@ -439,7 +459,7 @@ function diagnosisReport({ paper, row, sandbox }) {
       </div>
       ${sandbox ? "" : `<section class="diagnosis-actual-box no-print" aria-label="实际保分确认">
         <div class="diagnosis-actual-head">
-          <strong>实际保分确认（同步家长报告）</strong>
+          <strong>${actualBoxTitle}</strong>
           ${actualStatusBadge}
         </div>
         <div class="diagnosis-actual-row">
@@ -456,7 +476,7 @@ function diagnosisReport({ paper, row, sandbox }) {
       </section>`}
       ${RulePresets.note(c)}
       <div class="diagnosis-context"><span>落档区间 <b>${esc(c.band_label)}</b></span>
-        <span>实际保分 <b>${esc(formatActualLabel(paper, c.contract_raw))}</b> ${c.contract_diff != null ? diffPillHtml(c.contract_diff, c.contract_raw) : ""}</span></div>
+        ${actualContextHtml}</div>
       <button type="button" class="diagnosis-locate no-print" onclick="locateDiagnosisStudent()">在名单中定位该生 ›</button>
       <h3>四档提分拆解</h3>
       <div class="diagnosis-tiers">${c.tiers.map(t => `<div class="diagnosis-tier">
@@ -730,8 +750,9 @@ async function buildDiagnosisImage(report) {
   drawText(c.final_score,width/2+35,scoreTop+88,46,brand,650);
   const oral = paper.subject === "英语" && +paper.full_mark === 140;
   drawText(`预计卷面提分 +${studentScore(c.recovered_score)}${oral?` · 折算口语 +${studentScore(c.listening_bonus)}`:""}`,margin+20,scoreTop+116,14,muted);
-  const actual = c.contract_raw === null || c.contract_raw === "" || c.contract_raw === undefined ? "未录入" : c.contract_raw;
-  drawText(lines(`实际保分 ${actual}${c.grade?` · AI保分等第 ${c.grade}`:""}`,inner-40,14,400,1)[0],margin+20,scoreTop+139,14,muted);
+  const { savedOv, effObj } = diagnosisActualMeta(paper, c);
+  const legacyTxt = paper.category === "summer" && c.contract_raw !== null && c.contract_raw !== "" && c.contract_raw !== undefined ? ` · 原实际 ${c.contract_raw}` : "";
+  drawText(lines(`新实际保分 ${effObj.displayShort}${savedOv ? "" : "（默认AI）"}${legacyTxt}${c.grade?` · AI保分等第 ${c.grade}`:""}`,inner-40,14,400,1)[0],margin+20,scoreTop+139,14,muted);
   drawText("四档预计提分",margin,tierTop,22,ink,650);
   const max = Math.max(1,...c.tiers.map(t=>t.recovered));
   c.tiers.forEach((t,i)=>{

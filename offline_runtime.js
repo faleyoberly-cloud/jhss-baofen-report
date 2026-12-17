@@ -462,6 +462,7 @@
 
     (students || []).forEach((stu) => {
       const calc = calculateStudent(paper, stu.scores || {}, rules, stu.contract_score);
+      calc.confirmed_target = stu.confirmed_target ?? null;
       results.push({
         student_id: stu.id,
         name: stu.name,
@@ -1395,6 +1396,15 @@
 
         const list = DB.students[pid] || [];
         const prevStu = payload.id ? list.find((s) => s.id === payload.id) : null;
+        let confirmedVal = prevStu?.confirmed_target ?? null;
+        if ("confirmed_target" in payload) {
+          if (payload.confirmed_target !== null && payload.confirmed_target !== undefined && String(payload.confirmed_target).trim() !== "") {
+            const cn = Number(payload.confirmed_target);
+            confirmedVal = isNaN(cn) ? String(payload.confirmed_target).trim() : cn;
+          } else {
+            confirmedVal = null;
+          }
+        }
 
         const stuObj = {
           id: payload.id || payload.pending_id || uniqueId(pid + "_m"),
@@ -1407,6 +1417,7 @@
           source_paper: prevStu?.source_paper || paper.name,
           scores: payload.scores || {},
           contract_score: cVal,
+          ...(confirmedVal !== null ? { confirmed_target: confirmedVal } : ("confirmed_target" in payload ? { confirmed_target: null } : {})),
           note: payload.note !== undefined ? String(payload.note) : (prevStu?.note ?? "手动录入"),
         };
         await commitMutation({action: "upsert_student", paper_id: pid, student: stuObj, create_only:!payload.id, request_id:payload.request_id, score_schema:payload.score_schema, base_student:payload.base_student, base_questions:payload.base_questions});

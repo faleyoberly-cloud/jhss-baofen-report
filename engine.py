@@ -449,6 +449,7 @@ def evaluate_cohort(
             rules=rules,
             contract_score=stu.get("contract_score"),
         )
+        calc["confirmed_target"] = stu.get("confirmed_target")
         row = {
             "student_id": stu.get("id"),
             "name": stu.get("name"),
