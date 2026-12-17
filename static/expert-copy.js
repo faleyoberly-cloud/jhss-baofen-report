@@ -86,20 +86,48 @@ const ExpertCopy = (() => {
     };
   }
 
+  function actualTargetOverride(paper, calc) {
+    if (!paper || !calc) return null;
+    const raw = calc.contract_raw;
+    if (raw === null || raw === undefined || String(raw).trim() === "") return null;
+    const text = String(raw).trim();
+    const subjRule = STATE.rules?.[paper.subject];
+    const isGradeSubj = Boolean(subjRule?.has_grade);
+    if (isGradeSubj) {
+      const validGrades = ["A", "B+", "B", "B-", "不保分"];
+      if (validGrades.includes(text)) return { value: text, confirmed: true, fromActual: true };
+      const num = Number(text);
+      if (Number.isFinite(num)) {
+        const grades = Array.isArray(subjRule?.grades) ? subjRule.grades : [];
+        const matched = grades.find((g) => g.min == null || num >= g.min);
+        return { value: matched ? matched.grade : "不保分", confirmed: true, fromActual: true };
+      }
+      return null;
+    }
+    if (text === "不保分" || text === "暂不保分") return { value: "不保分", confirmed: true, fromActual: true };
+    const num = Number(text);
+    if (Number.isFinite(num) && num >= 0) return { value: num === 0 ? "不保分" : num, confirmed: true, fromActual: true };
+    return null;
+  }
+
   function effectiveTarget(paper, calc, override) {
     const isGradeSubj = Boolean(STATE.rules?.[paper.subject]?.has_grade);
     const aiGrade = calc.grade || (calc.guarantee_eligible === false ? "不保分" : "");
     const aiScore = calc.final_score;
     const hasOverride = Boolean(override && override.confirmed && override.value !== "" && override.value != null);
     if (isGradeSubj) {
-      const displayGrade = hasOverride ? String(override.value) : (aiGrade || "不保分");
+      const aiNorm = aiGrade || "不保分";
+      const displayGrade = hasOverride ? String(override.value) : aiNorm;
       const eligible = displayGrade !== "不保分";
+      const isAdjusted = hasOverride && displayGrade !== aiNorm;
       return {
         isGradeSubj: true,
         eligible,
         hasOverride,
-        aiDisplay: aiGrade === "不保分" ? "暂建议先夯实基础（不保分）" : `保 ${aiGrade}`,
-        aiShort: aiGrade === "不保分" ? "不保分" : `保 ${aiGrade}`,
+        isAdjusted,
+        aiDisplay: aiNorm === "不保分" ? "暂建议先夯实基础（不保分）" : `保 ${aiNorm}`,
+        aiShort: aiNorm === "不保分" ? "不保分" : `保 ${aiNorm}`,
+        aiRawValue: aiNorm,
         aiNumeric: aiScore,
         displayMain: eligible ? `保 ${displayGrade}` : "先夯实基础",
         displayShort: eligible ? `保 ${displayGrade}` : "暂不保分",
@@ -107,23 +135,31 @@ const ExpertCopy = (() => {
         rawValue: displayGrade,
       };
     }
+    const aiEligible = calc.guarantee_eligible !== false;
+    const aiRawValue = aiEligible ? Number(aiScore) : "不保分";
     const overrideText = hasOverride ? String(override.value).trim() : "";
     const numericTarget = hasOverride
-      ? (overrideText === "不保分" ? null : Number(overrideText))
+      ? (overrideText === "不保分" || overrideText === "暂不保分" ? null : Number(overrideText))
       : Number(aiScore);
     const finalNum = Number.isFinite(numericTarget) && numericTarget > 0 ? numericTarget : null;
-    const eligible = finalNum !== null && (hasOverride || calc.guarantee_eligible !== false);
+    const eligible = finalNum !== null && (hasOverride || aiEligible);
+    const isAdjusted = hasOverride && (
+      eligible !== aiEligible ||
+      (eligible && Math.abs(finalNum - Number(aiScore)) > 1e-6)
+    );
     return {
       isGradeSubj: false,
       eligible,
       hasOverride,
-      aiDisplay: calc.guarantee_eligible === false ? `参考测算 ${aiScore} 分（暂建议先夯基）` : `${aiScore} 分`,
-      aiShort: `${aiScore} 分`,
+      isAdjusted,
+      aiDisplay: !aiEligible ? `参考测算 ${aiScore} 分（暂建议先夯基）` : `${aiScore} 分`,
+      aiShort: !aiEligible ? "不保分" : `${aiScore} 分`,
+      aiRawValue,
       aiNumeric: aiScore,
       displayMain: eligible ? `${finalNum} 分` : "先夯实基础",
       displayShort: eligible ? `${finalNum} 分` : "暂不保分",
       displayScore: finalNum,
-      rawValue: finalNum ?? "不保分",
+      rawValue: eligible ? finalNum : "不保分",
     };
   }
 
@@ -272,6 +308,7 @@ const ExpertCopy = (() => {
     analyzeStudent,
     parentBrief: source => ParentCopy.brief(source),
     effectiveTarget,
+    actualTargetOverride,
     abilityDimensions,
     radarTitle,
     levelTag,

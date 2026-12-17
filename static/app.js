@@ -442,10 +442,17 @@ async function refreshSharedViews() {
       const row = data?.cohort.results.find(r => r.student_id === open.row.student_id);
       if (row) {
         const inner = document.getElementById("studentDrawerInner");
-        const position = inner.scrollTop;
+        const editingActual = inner?.querySelector("#diagnosisActualInput") && (
+          document.activeElement === inner.querySelector("#diagnosisActualInput") ||
+          inner.querySelector("#diagnosisActualConfirmBtn")?.disabled ||
+          document.querySelector("dialog[open]")
+        );
         diagnosis = {paper: data.paper, row, sandbox: false};
-        inner.innerHTML = diagnosisReport(diagnosis);
-        inner.scrollTop = position;
+        if (inner && !editingActual) {
+          const position = inner.scrollTop;
+          inner.innerHTML = diagnosisReport(diagnosis);
+          inner.scrollTop = position;
+        }
       } else closeStudentDrawer();
     }
   }

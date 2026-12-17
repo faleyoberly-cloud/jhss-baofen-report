@@ -225,11 +225,195 @@ function trapDiagnosisFocus(event) {
 }
 document.addEventListener("keydown", trapDiagnosisFocus);
 
+function formatActualLabel(paper, rawVal) {
+  if (rawVal === null || rawVal === undefined || String(rawVal).trim() === "") return "未录入";
+  const text = String(rawVal).trim();
+  if (text === "不保分" || text === "暂不保分") return "不保分";
+  if (STATE.rules?.[paper.subject]?.has_grade && ["A", "B+", "B", "B-"].includes(text)) return `保 ${text}`;
+  return Number.isFinite(Number(text)) ? `${text} 分` : text;
+}
+
+function diagnosisActualMeta(paper, c) {
+  const isGradeSubj = Boolean(STATE.rules?.[paper.subject]?.has_grade);
+  const aiObj = typeof ExpertCopy !== "undefined" ? ExpertCopy.effectiveTarget(paper, c, null) : {
+    isGradeSubj,
+    aiShort: isGradeSubj ? (c.grade || "不保分") : (c.guarantee_eligible === false ? "不保分" : `${c.final_score} 分`),
+    aiRawValue: isGradeSubj ? (c.grade || "不保分") : (c.guarantee_eligible === false ? "不保分" : Number(c.final_score)),
+  };
+  const savedOv = typeof ExpertCopy !== "undefined" && ExpertCopy.actualTargetOverride
+    ? ExpertCopy.actualTargetOverride(paper, c)
+    : null;
+  const effObj = typeof ExpertCopy !== "undefined" ? ExpertCopy.effectiveTarget(paper, c, savedOv) : aiObj;
+  const defaultInput = savedOv ? String(savedOv.value) : String(aiObj.aiRawValue);
+  return { isGradeSubj, aiObj, savedOv, effObj, defaultInput };
+}
+
+function isActualDifferentFromAi(isGradeSubj, rawText, aiRawValue) {
+  const s = String(rawText ?? "").trim();
+  if (isGradeSubj) return s !== String(aiRawValue);
+  const isNo = s === "不保分" || s === "暂不保分" || s === "0";
+  const aiNo = String(aiRawValue) === "不保分";
+  if (isNo !== aiNo) return true;
+  if (isNo && aiNo) return false;
+  const n = Number(s);
+  return !Number.isFinite(n) || Math.abs(n - Number(aiRawValue)) > 1e-6;
+}
+
+function onDiagnosisActualInputChange() {
+  if (!diagnosis || diagnosis.sandbox) return;
+  const inp = document.getElementById("diagnosisActualInput");
+  const btn = document.getElementById("diagnosisActualConfirmBtn");
+  const hint = document.getElementById("diagnosisActualHint");
+  if (!inp || !btn || !hint) return;
+  const { isGradeSubj, aiObj } = diagnosisActualMeta(diagnosis.paper, diagnosis.row.calc);
+  const changed = isActualDifferentFromAi(isGradeSubj, inp.value, aiObj.aiRawValue);
+  btn.textContent = changed ? "确认修改实际保分" : "确认实际保分";
+  btn.classList.toggle("is-modified", changed);
+  hint.textContent = changed
+    ? `已偏离 AI 推荐（${aiObj.aiShort}），点击确认将弹出「已与组长确认」核准框，确认后同步为实际保分及家长报告目标。`
+    : `当前与 AI 推荐（${aiObj.aiShort}）一致，点击右侧大按钮直接确认为实际保分，家长报告将同步显示此分数。`;
+}
+
+function setDiagnosisActualNoGuarantee() {
+  const inp = document.getElementById("diagnosisActualInput");
+  if (!inp) return;
+  inp.value = "不保分";
+  onDiagnosisActualInputChange();
+  inp.focus();
+}
+
+async function saveStudentActualContract(paperId, studentId, nextValue) {
+  const data = await ensurePaperLoaded(paperId);
+  const student = (data.students || []).find((s) => s.id === studentId);
+  if (!student) throw new Error("未找到该学员原始成绩记录，请刷新后重试");
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const payload = {
+    id: student.id,
+    name: student.name,
+    class_name: student.class_name || "",
+    class_type: student.class_type || "",
+    student_no: student.student_no,
+    note: student.note,
+    scores: student.scores || {},
+    contract_score: nextValue === "" ? null : nextValue,
+    request_id: token,
+    score_schema: 2,
+    base_student: student,
+    base_questions: data.paper?.questions,
+  };
+  const res = await fetch(`/api/papers/${encodeURIComponent(paperId)}/students`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const result = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(result.detail || "保存实际保分失败");
+  if (result.cohort && STATE.paperCache[paperId]) {
+    STATE.paperCache[paperId].cohort = result.cohort;
+    if (result.student) {
+      const list = STATE.paperCache[paperId].students || [];
+      const idx = list.findIndex((s) => s.id === result.student.id);
+      if (idx >= 0) list[idx] = result.student;
+      else list.push(result.student);
+    }
+    if (window.baofenStateVersion) STATE.paperCache[paperId].state_version = window.baofenStateVersion();
+  }
+  const updatedRow = result.cohort?.results?.find((r) => r.student_id === studentId) || null;
+  // Sync visible directories without closing the open drawer
+  for (const [scope, model] of studentDirectories.entries()) {
+    if (model.paper?.id === paperId && result.cohort?.results) {
+      model.results = result.cohort.results;
+      refreshStudentDirectory(document.querySelector(`[data-directory="${scope}"]`));
+    }
+  }
+  if (diagnosis && !diagnosis.sandbox && diagnosis.paper?.id === paperId && diagnosis.row?.student_id === studentId && updatedRow) {
+    diagnosis = { ...diagnosis, row: updatedRow };
+    const inner = document.getElementById("studentDrawerInner");
+    if (inner && document.getElementById("studentDrawer")?.classList.contains("open")) {
+      inner.innerHTML = diagnosisReport(diagnosis);
+    }
+  }
+  return updatedRow;
+}
+
+async function confirmDiagnosisActualContract(forceResetToAi = false) {
+  if (!diagnosis || diagnosis.sandbox) return;
+  const btn = document.getElementById("diagnosisActualConfirmBtn");
+  const inp = document.getElementById("diagnosisActualInput");
+  if (!btn || btn.disabled) return;
+  const { paper, row } = diagnosis;
+  const c = row.calc;
+  const { isGradeSubj, aiObj } = diagnosisActualMeta(paper, c);
+  const gradeOptions = ["A", "B+", "B", "B-", "不保分"];
+  const maxM = c.final_full_mark || 150;
+
+  let nextVal;
+  if (forceResetToAi) {
+    nextVal = aiObj.aiRawValue;
+  } else {
+    const raw = String(inp?.value ?? "").trim();
+    if (isGradeSubj) {
+      if (!gradeOptions.includes(raw)) return toast("请选择有效的保分等第", "error");
+      nextVal = raw;
+    } else if (raw === "不保分" || raw === "暂不保分") {
+      nextVal = "不保分";
+    } else {
+      const num = Number(raw);
+      if (!raw || !Number.isFinite(num) || num < 0 || num > maxM) {
+        inp?.focus();
+        return toast(`请输入 0 至 ${maxM} 之间的有效目标分数，或填「不保分」`, "error");
+      }
+      nextVal = num === 0 ? "不保分" : num;
+    }
+  }
+
+  const changed = isActualDifferentFromAi(isGradeSubj, nextVal, aiObj.aiRawValue);
+  const nextText = isGradeSubj
+    ? (nextVal === "不保分" ? "暂不保分" : `保 ${nextVal}`)
+    : (nextVal === "不保分" ? "暂不保分" : `${nextVal} 分`);
+
+  if (changed && typeof PlanStudio?.confirmTargetOverride === "function") {
+    const ok = await PlanStudio.confirmTargetOverride(paper.subject, aiObj.aiShort, nextText);
+    if (!ok) return;
+  }
+
+  const oldText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "保存中…";
+  try {
+    await saveStudentActualContract(paper.id, row.student_id, nextVal);
+    toast(
+      changed
+        ? `已与组长确认，【${row.name}】实际保分已更新为「${nextText}」，家长报告已同步`
+        : `已确认【${row.name}】实际保分为「${nextText}」，家长报告已同步`,
+      "success"
+    );
+  } catch (err) {
+    toast(err.message || "保存实际保分失败，请重试", "error");
+    if (btn.isConnected) {
+      btn.disabled = false;
+      btn.textContent = oldText;
+    }
+  }
+}
+
 function diagnosisReport({ paper, row, sandbox }) {
   const c = row.calc;
   const oral = paper.subject === "英语" && paper.full_mark === 140;
   const highestRecovery = Math.max(...c.tiers.map(t => t.recovered), 1);
   const xlsx = baofenApiHref(`/api/export/student/${encodeURIComponent(paper.id)}/${encodeURIComponent(row.student_id)}`);
+  const { isGradeSubj, aiObj, savedOv, effObj, defaultInput } = diagnosisActualMeta(paper, c);
+  const gradeOptions = ["A", "B+", "B", "B-", "不保分"];
+  const actualControl = isGradeSubj
+    ? `<select id="diagnosisActualInput" class="input diagnosis-actual-input" onchange="onDiagnosisActualInputChange()">${gradeOptions.map((g) => `<option value="${g}" ${defaultInput === g ? "selected" : ""}>${g === "不保分" ? "暂不保分（先夯基）" : "保 " + g}</option>`).join("")}</select>`
+    : `<div class="diagnosis-actual-input-wrap">
+        <input id="diagnosisActualInput" type="text" inputmode="decimal" class="input diagnosis-actual-input" value="${esc(defaultInput)}" placeholder="目标分或 不保分" oninput="onDiagnosisActualInputChange()" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmDiagnosisActualContract(false);}" />
+        <button type="button" class="diagnosis-noguar-chip" onclick="setDiagnosisActualNoGuarantee()" title="将该生实际保分设为不保分">不保分</button>
+      </div>`;
+  const actualStatusBadge = savedOv
+    ? `<span class="diagnosis-actual-status is-confirmed">✓ 已确认：${esc(effObj.displayShort)}${effObj.isAdjusted ? "（已微调）" : "（采用 AI 推荐）"}</span>`
+    : `<span class="diagnosis-actual-status">未确认 · 默认按 AI 推荐导出</span>`;
+  const initChanged = isActualDifferentFromAi(isGradeSubj, defaultInput, aiObj.aiRawValue);
   return `
     <div class="diagnosis-tools no-print">
       <span>个人保分诊断</span>
@@ -253,9 +437,26 @@ function diagnosisReport({ paper, row, sandbox }) {
         <div><span>${c.guarantee_eligible===false?"参考测算分":"AI推荐保分目标"}</span><strong>${c.final_score}<small> / ${c.final_full_mark}</small></strong></div>
         <p>预计卷面提分 +${studentScore(c.recovered_score)}${oral ? ` · 折算口语 +${studentScore(c.listening_bonus)}` : ""}</p>
       </div>
+      ${sandbox ? "" : `<section class="diagnosis-actual-box no-print" aria-label="实际保分确认">
+        <div class="diagnosis-actual-head">
+          <strong>实际保分确认（同步家长报告）</strong>
+          ${actualStatusBadge}
+        </div>
+        <div class="diagnosis-actual-row">
+          <div class="diagnosis-actual-field">
+            <label for="diagnosisActualInput">${isGradeSubj ? "更改 / 确认保分等第" : "更改 / 确认保分分数"}</label>
+            ${actualControl}
+          </div>
+          <button type="button" id="diagnosisActualConfirmBtn" class="diagnosis-confirm-big${initChanged ? " is-modified" : ""}" onclick="confirmDiagnosisActualContract(false)">${initChanged ? "确认修改实际保分" : "确认实际保分"}</button>
+        </div>
+        <div class="diagnosis-actual-foot">
+          <p id="diagnosisActualHint">${initChanged ? `已偏离 AI 推荐（${esc(aiObj.aiShort)}），点击确认将弹出「已与组长确认」核准框，确认后同步为实际保分及家长报告目标。` : `当前与 AI 推荐（${esc(aiObj.aiShort)}）一致，点击右侧大按钮直接确认为实际保分，家长报告将同步显示此分数。`}</p>
+          ${effObj.isAdjusted ? `<button type="button" class="diagnosis-actual-reset" onclick="confirmDiagnosisActualContract(true)">恢复为 AI 推荐</button>` : ""}
+        </div>
+      </section>`}
       ${RulePresets.note(c)}
       <div class="diagnosis-context"><span>落档区间 <b>${esc(c.band_label)}</b></span>
-        <span>实际保分 <b>${esc(c.contract_raw ?? "未录入")}</b> ${c.contract_diff != null ? diffPillHtml(c.contract_diff, c.contract_raw) : ""}</span></div>
+        <span>实际保分 <b>${esc(formatActualLabel(paper, c.contract_raw))}</b> ${c.contract_diff != null ? diffPillHtml(c.contract_diff, c.contract_raw) : ""}</span></div>
       <button type="button" class="diagnosis-locate no-print" onclick="locateDiagnosisStudent()">在名单中定位该生 ›</button>
       <h3>四档提分拆解</h3>
       <div class="diagnosis-tiers">${c.tiers.map(t => `<div class="diagnosis-tier">

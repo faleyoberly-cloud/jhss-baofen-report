@@ -146,8 +146,11 @@ window.PlanStudio = (() => {
     if (!grade) throw Error(`缺少${selected.paper.subject}寒春成对大纲`);
     const available = validTiers(selected.paper.subject, grade), hint = Syllabus.recommendTier(selected.row);
     const isGradeSubj = Boolean(STATE.rules?.[selected.paper.subject]?.has_grade);
-    const initVal = isGradeSubj ? (selected.row.calc.grade || "不保分") : String(selected.row.calc.final_score);
-    return { records, record: selected, grade, tier: available.includes(hint) ? hint : available[0], teacher: "", override: null, draftOverride: initVal };
+    const savedOv = ExpertCopy.actualTargetOverride ? ExpertCopy.actualTargetOverride(selected.paper, selected.row.calc) : null;
+    const initVal = savedOv
+      ? String(savedOv.value)
+      : (isGradeSubj ? (selected.row.calc.grade || "不保分") : (selected.row.calc.guarantee_eligible === false ? "不保分" : String(selected.row.calc.final_score)));
+    return { records, record: selected, grade, tier: available.includes(hint) ? hint : available[0], teacher: "", override: savedOv, draftOverride: initVal };
   }
 
   async function start(paperId, ids, batch, options = {}, prior = null) {
@@ -283,17 +286,17 @@ window.PlanStudio = (() => {
         const curDraft = cfg.draftOverride != null ? String(cfg.draftOverride) : String(tgt.rawValue);
         const targetEditor = tgt.isGradeSubj
           ? `<select data-override-input="${h(k)}">${gradeOptions.map((g) => `<option value="${g}" ${curDraft === g ? "selected" : ""}>${g === "不保分" ? "暂不保分（先夯基）" : "保 " + g}</option>`).join("")}</select>`
-          : `<input type="number" step="0.5" min="0" max="${rec.row.calc.final_full_mark || 150}" data-override-input="${h(k)}" value="${h(curDraft)}" />`;
+          : `<input type="text" inputmode="decimal" data-override-input="${h(k)}" value="${h(curDraft)}" placeholder="目标分或 不保分" />`;
         return `<fieldset>
           <legend>${s.batch ? h(k) : `<label><input type="checkbox" data-subject="${h(k)}" ${chosen ? "checked" : ""}> ${h(k)}</label>`}</legend>
           ${chosen ? `
             <label>测评卷次<select data-record="${k}">${cfg.records.map((r, i) => `<option value="${i}" ${r === cfg.record ? "selected" : ""}>${h(r.paper.name)} · ${h(r.row.class_type || "未填班型")} · ${h(r.row.calc.current_total)} 分</option>`).join("")}</select></label>
             <div class="studio-target-box">
-              <div class="studio-target-ai"><span>AI推荐保分：</span><b>${h(tgt.aiShort)}</b>${tgt.hasOverride ? `<em class="studio-override-tag">✓ 组长已确认改为 ${h(tgt.displayMain)}</em>` : ""}</div>
+              <div class="studio-target-ai"><span>AI推荐保分：</span><b>${h(tgt.aiShort)}</b>${tgt.isAdjusted ? `<em class="studio-override-tag">✓ 实际保分已确认：${h(tgt.displayMain)}</em>` : tgt.hasOverride ? `<em class="studio-override-tag">✓ 已确认采用 AI 推荐</em>` : ""}</div>
               <div class="studio-target-row">
-                <label style="flex:1;margin:0;">对外报告保分目标${targetEditor}</label>
-                <button type="button" class="btn btn-xs btn-primary studio-confirm-btn" data-confirm-override="${h(k)}">确认更改</button>
-                ${tgt.hasOverride ? `<button type="button" class="btn btn-xs" data-reset-override="${h(k)}">恢复推荐</button>` : ""}
+                <label style="flex:1;margin:0;">实际保分目标${targetEditor}</label>
+                <button type="button" class="btn btn-xs btn-primary studio-confirm-btn" data-confirm-override="${h(k)}">确认保分</button>
+                ${tgt.isAdjusted ? `<button type="button" class="btn btn-xs" data-reset-override="${h(k)}">恢复推荐</button>` : ""}
               </div>
             </div>
             <div class="studio-pair"><label>学段<select data-grade="${k}">${options(grades.filter((g) => validTiers(k, g).length), cfg.grade)}</select></label><label>推荐班型<select data-tier="${k}">${options(validTiers(k, cfg.grade), cfg.tier)}</select></label></div>
@@ -356,9 +359,10 @@ window.PlanStudio = (() => {
     else if (ds.record) {
       const c = p.configs[ds.record];
       c.record = c.records[Number(el.value)];
-      c.override = null;
       const isG = Boolean(STATE.rules?.[ds.record]?.has_grade);
-      c.draftOverride = isG ? (c.record.row.calc.grade || "不保分") : String(c.record.row.calc.final_score);
+      const savedOv = ExpertCopy.actualTargetOverride ? ExpertCopy.actualTargetOverride(c.record.paper, c.record.row.calc) : null;
+      c.override = savedOv;
+      c.draftOverride = savedOv ? String(savedOv.value) : (isG ? (c.record.row.calc.grade || "不保分") : (c.record.row.calc.guarantee_eligible === false ? "不保分" : String(c.record.row.calc.final_score)));
       const ts = validTiers(ds.record, c.grade), hint = Syllabus.recommendTier(c.record.row);
       c.tier = ts.includes(hint) ? hint : ts[0];
     }
@@ -423,34 +427,55 @@ window.PlanStudio = (() => {
       const p = previewPerson(), cfg = p?.configs[ovSubj];
       if (!cfg) return;
       const isG = Boolean(STATE.rules?.[ovSubj]?.has_grade);
-      const val = String(cfg.draftOverride ?? "").trim();
+      const rawVal = String(cfg.draftOverride ?? "").trim();
       const maxM = cfg.record.row.calc.final_full_mark || 150;
-      if (!isG) {
-        const num = Number(val);
-        if (!Number.isFinite(num) || num < 0 || num > maxM) return toast(`请输入 0 至 ${maxM} 之间的有效目标分数`, "error");
-      } else if (!gradeOptions.includes(val)) {
-        return toast("请选择有效的保分等第", "error");
+      let parsedVal;
+      if (isG) {
+        if (!gradeOptions.includes(rawVal)) return toast("请选择有效的保分等第", "error");
+        parsedVal = rawVal;
+      } else if (rawVal === "不保分" || rawVal === "暂不保分") {
+        parsedVal = "不保分";
+      } else {
+        const num = Number(rawVal);
+        if (!rawVal || !Number.isFinite(num) || num < 0 || num > maxM) return toast(`请输入 0 至 ${maxM} 之间的有效目标分数，或填「不保分」`, "error");
+        parsedVal = num === 0 ? "不保分" : num;
       }
       const aiObj = ExpertCopy.effectiveTarget(cfg.record.paper, cfg.record.row.calc, null);
-      const nextText = isG ? (val === "不保分" ? "暂不保分" : `保 ${val}`) : `${val} 分`;
-      const ok = await confirmTargetOverride(ovSubj, aiObj.aiShort, nextText);
-      if (!ok) return;
-      cfg.override = { value: isG ? val : Number(val), confirmed: true, confirmedAt: new Date().toLocaleTimeString("zh-CN", { hour12: false }) };
+      const changed = isG
+        ? parsedVal !== aiObj.aiRawValue
+        : (parsedVal === "不保分") !== (aiObj.aiRawValue === "不保分") || (parsedVal !== "不保分" && Math.abs(Number(parsedVal) - Number(aiObj.aiRawValue)) > 1e-6);
+      const nextText = isG
+        ? (parsedVal === "不保分" ? "暂不保分" : `保 ${parsedVal}`)
+        : (parsedVal === "不保分" ? "暂不保分" : `${parsedVal} 分`);
+      if (changed) {
+        const ok = await confirmTargetOverride(ovSubj, aiObj.aiShort, nextText);
+        if (!ok) return;
+      }
+      if (typeof saveStudentActualContract === "function") {
+        const updatedRow = await saveStudentActualContract(cfg.record.paper.id, cfg.record.row.student_id, parsedVal);
+        if (updatedRow) cfg.record.row = updatedRow;
+      }
+      cfg.override = { value: parsedVal, confirmed: true, fromActual: true, confirmedAt: new Date().toLocaleTimeString("zh-CN", { hour12: false }) };
+      cfg.draftOverride = String(parsedVal);
       render();
       updatePreview();
-      toast(`【${ovSubj}】保分目标已更改为「${nextText}」（已确认与组长沟通完毕）`, "success");
+      toast(changed ? `【${ovSubj}】实际保分已改为「${nextText}」（已与组长确认并同步云端）` : `【${ovSubj}】已确认实际保分为 AI 推荐「${nextText}」`, "success");
       return;
     }
     const rstSubj = e.target.closest("[data-reset-override]")?.dataset.resetOverride;
     if (rstSubj && session) {
       const p = previewPerson(), cfg = p?.configs[rstSubj];
       if (!cfg) return;
-      cfg.override = null;
-      const isG = Boolean(STATE.rules?.[rstSubj]?.has_grade);
-      cfg.draftOverride = isG ? (cfg.record.row.calc.grade || "不保分") : String(cfg.record.row.calc.final_score);
+      const aiObj = ExpertCopy.effectiveTarget(cfg.record.paper, cfg.record.row.calc, null);
+      if (typeof saveStudentActualContract === "function") {
+        const updatedRow = await saveStudentActualContract(cfg.record.paper.id, cfg.record.row.student_id, aiObj.aiRawValue);
+        if (updatedRow) cfg.record.row = updatedRow;
+      }
+      cfg.override = { value: aiObj.aiRawValue, confirmed: true, fromActual: true };
+      cfg.draftOverride = String(aiObj.aiRawValue);
       render();
       updatePreview();
-      toast(`【${rstSubj}】已恢复 AI 推荐保分目标`, "success");
+      toast(`【${rstSubj}】实际保分已恢复为 AI 推荐目标「${aiObj.aiShort}」`, "success");
       return;
     }
 
@@ -550,5 +575,5 @@ window.PlanStudio = (() => {
     return start(paperId, [id], false, selection);
   }
 
-  return { refresh, open, openBatch: (paperId, rows) => start(paperId, rows.map(r => r.student_id), true) };
+  return { refresh, open, openBatch: (paperId, rows) => start(paperId, rows.map(r => r.student_id), true), confirmTargetOverride };
 })();

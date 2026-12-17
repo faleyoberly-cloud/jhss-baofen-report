@@ -303,7 +303,7 @@ const PlanPrint = (() => {
     const lessonByQ = new Map();
     for (const l of plan.lessons) for (const q of l.linked) lessonByQ.set(q.id, `${l.label} ${l.title}`);
 
-    const overrideBanner = target.hasOverride
+    const overrideBanner = target.isAdjusted
       ? `<div class="bp-override-bar">★ <b>组长确认目标调整：</b>原 AI 推荐保分 <b>${h(target.aiShort)}</b>${target.isGradeSubj ? `（推算分 ${target.aiNumeric} 分）` : ""} → 经组长确认最终输出为 <b>${h(target.displayMain)}</b>。</div>`
       : "";
 
@@ -325,7 +325,7 @@ const PlanPrint = (() => {
         <div class="bp-metrics">
           ${mini(settings.scoreLabel || "卷面实得", `${n(c.current_total)} / ${paper.full_mark}`, `得分率 ${pct(c.score_rate)} · 总失分 ${n(c.total_lost)}`)}
           ${mini("AI推荐保分", target.isGradeSubj ? `${c.final_score} 分 (${c.grade})` : `${c.final_score} 分`, oral ? `含折算口语 +${n(c.listening_bonus)}` : `卷面回收 +${n(c.recovered_score)}`)}
-          ${mini("最终对外目标", target.displayMain, target.hasOverride ? "已由组长确认微调" : "采用 AI 推荐标准", true)}
+          ${mini("最终对外目标", target.displayMain, target.isAdjusted ? "已由组长确认微调" : target.hasOverride ? "已确认采用 AI 推荐" : "采用 AI 推荐标准", true)}
           ${mini("历史合同对照", c.contract_raw != null ? String(c.contract_raw) : "未录入", c.contract_diff != null ? `AI 差值 ${plus(c.contract_diff)} 分` : "按现行系数测算")}
         </div>
         <div class="bp-chartcols">

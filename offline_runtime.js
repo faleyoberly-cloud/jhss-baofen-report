@@ -1394,18 +1394,20 @@
         }
 
         const list = DB.students[pid] || [];
+        const prevStu = payload.id ? list.find((s) => s.id === payload.id) : null;
 
         const stuObj = {
           id: payload.id || payload.pending_id || uniqueId(pid + "_m"),
           paper_id: pid,
           name,
-          grade_level: "高三",
-          class_name: String(payload.class_name || "").trim(),
-          class_type: String(payload.class_type || "").trim(),
-          source_paper: paper.name,
+          grade_level: prevStu?.grade_level || "高三",
+          class_name: String(payload.class_name ?? prevStu?.class_name ?? "").trim(),
+          class_type: String(payload.class_type ?? prevStu?.class_type ?? "").trim(),
+          ...(payload.student_no != null ? { student_no: payload.student_no } : (prevStu?.student_no != null ? { student_no: prevStu.student_no } : {})),
+          source_paper: prevStu?.source_paper || paper.name,
           scores: payload.scores || {},
           contract_score: cVal,
-          note: "手动录入",
+          note: payload.note !== undefined ? String(payload.note) : (prevStu?.note ?? "手动录入"),
         };
         await commitMutation({action: "upsert_student", paper_id: pid, student: stuObj, create_only:!payload.id, request_id:payload.request_id, score_schema:payload.score_schema, base_student:payload.base_student, base_questions:payload.base_questions});
 
