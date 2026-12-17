@@ -142,7 +142,7 @@ const ParentCopy = (() => {
   const chars = s => Array.from(s).length;
   const text = value => typeof value === "string" ? value.trim().replace(/\s+/g," ")
     .replace(/家校(?:协同)?配合/g,"家校沟通").replace(/(?:均已|已)过关/g,"掌握较好")
-    .replace(/核心(?:素养|能力)画像/g,"学科素养画像") : "";
+    .replace(/(?:学科素养|核心素养|核心能力)画像/g,"学科分析") : "";
   const rows = list => Array.isArray(list) ? list.filter(x => x && typeof x === "object" && !Array.isArray(x)) : [];
   const words = list => Array.isArray(list) ? [...new Set(list.map(text).filter(Boolean))] : [];
   const percent = n => Number.isFinite(n) ? Math.min(100,Math.max(0,n)) : null;
@@ -186,5 +186,9 @@ const ParentCopy = (() => {
     const weakItems = rows(source.weak_items || source.weakItems).filter(w => text(w.topic) || text(w.section)).slice(0,3).map(weakItem);
     return {axes,weakItems};
   }
-  return {brief};
+  // Use the subject's full set of axes, including dimensions untested on this paper.
+  function radarTitle(subject) {
+    return subject === "数学" ? "学科六维分析" : "学科五维分析";
+  }
+  return {brief, radarTitle};
 })();

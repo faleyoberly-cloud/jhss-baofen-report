@@ -9,7 +9,7 @@ const ShareView = (() => {
   const displayText = value => text(value)
     .replaceAll("家校" + "协同配合", "阶段跟进")
     .replaceAll("已" + "过关", "已掌握")
-    .replaceAll("核心" + "素养画像", "学科素养画像");
+    .replace(/(?:学科素养|核心素养|核心能力)画像/g, "学科分析");
   const displayed = value => h(displayText(value));
   const fraction = value => Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
   const map = (list, fn, limit=80) => Array.isArray(list) ? list.slice(0,limit).filter(item => item && typeof item === "object" && !Array.isArray(item)).map(fn) : [];
@@ -19,7 +19,8 @@ const ShareView = (() => {
 
   function publicSnapshot(plan) {
     const subjects = map(plan?.subjects, s => ({
-      ...fields(s,["subject","target_short","target_display","teacher","radar_title"]),
+      ...fields(s,["subject","target_short","target_display","teacher"]),
+      radar_title: ParentCopy.radarTitle(text(s.subject)),
       current_total:Number.isFinite(s.current_total) ? s.current_total : 0,
       full_mark:Number.isFinite(s.full_mark) ? s.full_mark : 0,
       is_grade_subject:s.is_grade_subject === true, target_eligible:s.target_eligible === true,
@@ -145,15 +146,15 @@ const ShareView = (() => {
     </div></section>`;
   }
 
-  function radarCard(axes) {
+  function radarCard(axes, title) {
     const safeAxes = axes.map(d => ({...d, name:displayText(d.name), short:displayText(d.short), color:color(d.color)}));
     const radar = typeof PlanPrint !== "undefined" && PlanPrint.radarSVG ? PlanPrint.radarSVG(safeAxes, {parent:true}) : "";
     const readings = axes.map(d => `<li class="ps-axis-item${d.tested === false ? " is-untested" : ""}" style="--axis-tone:${color(d.color)}">
       <span class="ps-axis-name"><i aria-hidden="true"></i>${displayed(d.name || d.short)}</span>
       <span>${d.tested && d.level ? `<small>${displayed(d.level)}</small>` : ""}${d.tested === false ? "本卷未涉及" : displayed(d.comment || d.level)}</span></li>`).join("");
-    return `<section class="ps-card ps-chart-card" data-chart-mode="radar"><div class="ps-card-head"><h2>学科素养画像</h2></div>
+    return `<section class="ps-card ps-chart-card" data-chart-mode="radar"><div class="ps-card-head"><h2>${h(title)}</h2></div>
       ${radar ? `<div class="ps-radar-wrap">${radar}</div>` : ""}
-      ${readings ? `<ul class="ps-axis-list">${readings}</ul>` : `<p class="ps-muted">本卷暂无素养维度评估。</p>`}</section>`;
+      ${readings ? `<ul class="ps-axis-list">${readings}</ul>` : `<p class="ps-muted">本卷暂无分维度分析数据。</p>`}</section>`;
   }
 
   function prescriptionCard(items) {
@@ -213,7 +214,7 @@ const ShareView = (() => {
           ${plan.subjects.length > 1 ? `<nav class="ps-subj-tabs" aria-label="报告学科">${plan.subjects.map((item,i) => `<button type="button" data-ps-idx="${i}" aria-pressed="${i === activeIdx}">${displayed(item.subject)}</button>`).join("")}</nav>` : ""}
         </header>
         <div class="ps-body">
-          ${scoreCards(s)}${radarCard(brief.axes)}${prescriptionCard(brief.weakItems)}${stagesCard(s,plan.student_name)}
+          ${scoreCards(s)}${radarCard(brief.axes, s.radar_title)}${prescriptionCard(brief.weakItems)}${stagesCard(s,plan.student_name)}
           ${plan.note.trim() ? `<section class="ps-card"><div class="ps-card-head"><h2>老师补充建议</h2></div><p class="ps-note">${displayed(plan.note)}</p></section>` : ""}
           <div class="ps-sign-card">${s.teacher ? `<span>主讲老师　${displayed(s.teacher)}</span>` : ""}<span>规划顾问　${displayed(plan.advisor || "家辉规划团队")}</span></div>
         </div>

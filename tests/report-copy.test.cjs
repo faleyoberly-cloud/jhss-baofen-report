@@ -28,7 +28,7 @@ test("confirmed non-numeric or nonpositive targets produce a stable do-not-guara
   assert.equal(rows.at(-1).displayMain, "112 分");
 });
 
-test("the two diagnostics use the same competency title on all five subjects", () => {
+test("radar titles distinguish math from the four five-axis subjects", () => {
   const scope = vm.createContext();
   load(scope, "knowledge-diagnosis");
   load(scope, "expert-copy");
@@ -36,10 +36,10 @@ test("the two diagnostics use the same competency title on all five subjects", (
     'JSON.stringify(["语文", "数学", "英语", "物理", "化学"].flatMap(subject => [' +
     'ExpertCopy.radarTitle(subject), KnowledgeDiagnosis.radarTitle(subject)]))', scope));
   assert.equal(labels.length, 10);
-  labels.forEach(label => assert.equal(label, "学科素养画像"));
+  assert.deepEqual(labels, ["五","六","五","五","五"].flatMap(n => Array(2).fill("学科"+n+"维分析")));
 });
 
-test("older family snapshots render the current competency title", () => {
+test("older family snapshots use the subject to render the current analysis title", () => {
   const oldTitle = ["数学六维核心", "素养画像"].join("");
   const root = {innerHTML: "", querySelectorAll: () => [], querySelector: () => null};
   const scope = vm.createContext({
@@ -53,7 +53,13 @@ test("older family snapshots render the current competency title", () => {
     'student_name: "合成回归样例", subjects: [{subject: "数学", radar_title: oldTitle,' +
     'diagnosis_cards: [{title: "旧诊断标题", text: "旧诊断内容"}],' +
     'knowledge_topics: [{name: "旧专题标题", pct: 20}]}]}), {chartMode: "topics"})', scope);
-  assert.match(root.innerHTML, /<h2>学科素养画像<\/h2>/);
+  assert.match(root.innerHTML, /<h2>学科六维分析<\/h2>/);
+  for (const subject of ["语文","英语","物理","化学"]) {
+    scope.subject = subject;
+    vm.runInContext('ShareView.renderParentPage({student_name: "样例", subjects:[{subject, radar_title: "学科素养画像"}]})', scope);
+    assert.match(root.innerHTML, /<h2>学科五维分析<\/h2>/);
+    assert.doesNotMatch(root.innerHTML, /素养画像/);
+  }
   assert.ok(!root.innerHTML.includes(oldTitle));
   assert.doesNotMatch(root.innerHTML, /旧诊断内容|旧专题标题/);
 });

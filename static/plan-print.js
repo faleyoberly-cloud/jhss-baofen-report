@@ -103,7 +103,7 @@ const PlanPrint = (() => {
       return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" class="bp-radar-lbl" style="fill:${muted ? "#8c8396" : "#2f1b42"}">${h(titleText)}</text>`;
     }).join("");
 
-    return `<svg role="img" aria-label="${N}维学科素养雷达图" viewBox="0 0 340 248">${rings}${axes}${outline}${dots}${labels}</svg>`;
+    return `<svg role="img" aria-label="${N}维学科分析雷达图" viewBox="0 0 340 248">${rings}${axes}${outline}${dots}${labels}</svg>`;
   }
 
   function chartTone(item) {
@@ -112,7 +112,7 @@ const PlanPrint = (() => {
 
   function parentRadar(axes, analysis) {
     const foot = [
-      analysis.bestDim?.tested && `<span><b>优势素养</b> ${h(analysis.bestDim.name)}</span>`,
+      analysis.bestDim?.tested && `<span><b>优势维度</b> ${h(analysis.bestDim.name)}</span>`,
       analysis.weakDim?.tested && analysis.weakDim !== analysis.bestDim && `<span><b>重点补强</b> ${h(analysis.weakDim.name)}</span>`,
     ].filter(Boolean).join("");
     return `<div class="bp-radar-body">
@@ -206,7 +206,7 @@ const PlanPrint = (() => {
           ${mini(target.eligible ? "推荐保分目标" : "现阶段建议", target.displayMain, targetSub, true)}
         </div>
         <section class="bp-parent-chart" data-chart-mode="radar">
-          ${section(ExpertCopy.radarTitle(paper.subject), "素养速览")}
+          ${section(ExpertCopy.radarTitle(paper.subject), "得分速览")}
           ${parentRadar(brief.axes, analysis)}
         </section>
         <section class="bp-prescriptions">
@@ -241,7 +241,7 @@ const PlanPrint = (() => {
     return [
       {
         html: frontPage,
-        section: "素养画像与提分处方",
+        section: ExpertCopy.radarTitle(paper.subject) + "与提分处方",
         owner: `${row.name} · ${paper.subject}`,
         duplex: true,
       },
@@ -334,13 +334,13 @@ const PlanPrint = (() => {
         </div>
         <div class="bp-teacher-competency">
           <div>
-            ${section(ExpertCopy.radarTitle(), "对应本卷考查维度")}
+            ${section(ExpertCopy.radarTitle(paper.subject), "对应本卷考查维度")}
             ${radarSVG(analysis.competencies)}
           </div>
           <div>
             ${section("老师 1 对 1 沟通与讲评切入策略", "按知识树精准备课")}
             <div class="bp-diagnosis">
-              <div><b>先肯定亮点（稳定心态）</b><p>${h(strongSummary)}掌握扎实，「${h(analysis.bestDim?.name || "优势素养")}」表现稳健。沟通时先肯定这些知识专题的表现，缓解孩子的紧张感。</p></div>
+              <div><b>先肯定亮点（稳定心态）</b><p>${h(strongSummary)}掌握扎实，「${h(analysis.bestDim?.name || "优势维度")}」表现稳健。沟通时先肯定这些知识专题的表现，缓解孩子的紧张感。</p></div>
               <div><b>直指最大提分矿（讲评主攻）</b><p>四档中①稳拿失 ${n(c.tiers[0]?.lost)} 分（可回收 +${n(c.tiers[0]?.recovered)}）、②中档失 ${n(c.tiers[1]?.lost)} 分（可回收 +${n(c.tiers[1]?.recovered)}）；知识树上集中暴露在${h(weakTopicSummary)}，讲评优先死磕第 3 页前 6 道高回收失分题。</p></div>
             </div>
           </div>

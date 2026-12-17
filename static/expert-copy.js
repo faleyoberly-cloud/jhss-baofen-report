@@ -2,7 +2,7 @@
  * 家辉高中私塾 · 上海高考考情与一线重点高中把关名师学情诊断话术引擎 (V3.5)
  * 设计原则：
  * 1. 全程基于官方五科四级知识树（KnowledgeDiagnosis）逐错题溯源到真实知识点，彻底告别“按试卷大题名泛泛分析”；
- * 2. 分学科构建 5~6 维上海新高考学科素养画像（数学 6 维，语/英/物/化各 5 维），诚实标注本卷未测维度；
+ * 2. 分学科构建 5~6 维上海新高考学科分析（数学 6 维，语/英/物/化各 5 维），诚实标注本卷未测维度；
  * 3. 语言完全对齐上海四校八大高三把关名师面谈家长的专业人话，一针见血讲清错因病根与落地动作；
  * 4. 家长版（PDF & 手机 H5）严守脱敏底线：绝不泄露小题得分、失分数值、回收系数百分比及物化小数预测分。
  */
@@ -135,8 +135,8 @@ const ExpertCopy = (() => {
     return { label: "急需补漏", tone: "urgent", color: "#a42646" };
   }
 
-  function radarTitle() {
-    return "学科素养画像";
+  function radarTitle(subject) {
+    return hasKD() ? KnowledgeDiagnosis.radarTitle(subject) : ParentCopy.radarTitle(subject);
   }
 
   function abilityDimensions(paper, calc, plan) {
@@ -183,7 +183,7 @@ const ExpertCopy = (() => {
       : `综合本次知识掌握结构与上海高考真题难度梯度，我们为孩子设定的推荐保分目标为「${target.displayMain}」${subj === "英语" && paper.full_mark === 140 ? "（已综合考虑上海高考折算口语分）" : ""}。`;
 
     if (rate >= 0.80) {
-      return `本次${subj}卷面拿到 ${Number(c.current_total)} 分，整体学科底子非常扎实——${strongClause}，「${bestDim?.name || "核心素养"}」表现稳健，说明课内主干知识网已经搭起来了。目前距离更高一档只差临门一脚，主要卡在${weakTopicPhrase}的细节严密性与高难综合转化上${priorityLeafClause}。${goalPhrase}接下来的保分报告不搞题海战术，重点打磨薄弱细目的零失误稳态与压轴破题节奏。`;
+      return `本次${subj}卷面拿到 ${Number(c.current_total)} 分，整体学科底子非常扎实——${strongClause}，「${bestDim?.name || "优势维度"}」表现稳健，说明课内主干知识网已经搭起来了。目前距离更高一档只差临门一脚，主要卡在${weakTopicPhrase}的细节严密性与高难综合转化上${priorityLeafClause}。${goalPhrase}接下来的保分报告不搞题海战术，重点打磨薄弱细目的零失误稳态与压轴破题节奏。`;
     }
     if (baseRate >= 0.70) {
       return `本次${subj}测评卷面 ${Number(c.current_total)} 分，孩子的基础骨架其实是稳的——像${strongClause}，并不是学不会。真正把分数拉住的，是${weakTopicPhrase}等专题存在“概念知道大概、换个情境或进深一步就失手”的情况${priorityLeafClause}。${goalPhrase}寒春阶段我们把精力精准投向这几个高性价比专题，只要把规范解题步骤练成固定动作，提分空间非常可观。`;

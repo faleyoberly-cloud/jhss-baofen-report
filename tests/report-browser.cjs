@@ -138,6 +138,8 @@ async function checkPrintedEditions(page) {
     assert.equal(await pages.count(), count);
     const body = await frame.locator('body').innerText();
     assert(body.includes('合成学员甲'));
+    assert(body.includes('学科六维分析'));
+    assert(!body.includes('素养画像'));
     assert.equal(body.includes('历史合同对照'), edition === 'teacher');
     await page.screenshot({path: path.join(output, `${edition}-studio.png`)});
     const htmlBytes = await download(page, '[data-action=download]', `${edition}.html`);
@@ -172,6 +174,7 @@ async function checkFamilyPage(page, url, prefix, capture) {
     await page.goto(url);
     await page.locator('.ps-chart-card[data-chart-mode=radar]').waitFor();
     assert.equal(await page.locator('.ps-chart-card').count(), 1);
+    assert.equal(await page.locator('.ps-chart-card h2').innerText(), '学科六维分析');
     assert.equal(await page.locator('.ps-radar-wrap svg').count(), 1);
     assert.equal(await page.locator('.ps-diagnosis, .ps-topic-grid').count(), 0);
     assert.equal(await page.locator('.ps-stage-item').count(), 6);
@@ -241,6 +244,7 @@ async function checkPhysicsSyllabus(page) {
   await frame.locator('.bp-duplex-stage-table').waitFor({state: 'attached', timeout: 5000});
   assert.equal(await frame.locator('.bp-page').count(), 2);
   assert.equal(await frame.locator('.bp-duplex-stage-table thead th').count(), 4);
+  assert.equal(await frame.locator('.bp-parent-chart h3').innerText(), '学科五维分析');
   const stages = await frame.locator('.bp-duplex-stage-table tbody tr').count();
   assert(stages >= 6);
   const text = await frame.locator('.bp-duplex-stage-table tbody').innerText();
