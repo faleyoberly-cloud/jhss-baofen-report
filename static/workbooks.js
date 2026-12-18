@@ -168,6 +168,11 @@ const WorkbookTools = (() => {
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 
+  // Only the program's explicit .f cells are formulas. All supplied text stays inline text.
+  function excelText(value) {
+    const s=String(value);
+    return /^[\s\uFEFF]*[=+@\-\t\r\n]/u.test(s) ? "'"+s : s;
+  }
   function buildWorksheetXml(sheet) {
     const colsXml = sheet.widths
       ? `<cols>${sheet.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`
@@ -183,7 +188,8 @@ const WorkbookTools = (() => {
         const cNum = cell.c || ci + 1;
         const ref = `${colLetter(cNum)}${rNum}`;
         const s = cell.s !== undefined ? ` s="${cell.s}"` : "";
-        if (typeof cell === "object" && cell.f) {
+        if (typeof cell === "object" && typeof cell.f==="string" && cell.f) {
+          if (/[|\[\]\r\n]/.test(cell.f.replace(/"(?:[^"]|"")*"/g,""))) throw Error("导出公式不符合模板");
           cellsXml += `<c r="${ref}"${s}><f>${xmlEsc(cell.f)}</f></c>`;
         } else {
           const val = typeof cell === "object" ? cell.v : cell;
@@ -192,7 +198,7 @@ const WorkbookTools = (() => {
           } else if (typeof val === "number" && !isNaN(val)) {
             cellsXml += `<c r="${ref}"${s}><v>${val}</v></c>`;
           } else {
-            cellsXml += `<c r="${ref}" t="inlineStr"${s}><is><t>${xmlEsc(val)}</t></is></c>`;
+            cellsXml += `<c r="${ref}" t="inlineStr"${s}><is><t xml:space="preserve">${xmlEsc(excelText(val))}</t></is></c>`;
           }
         }
       });

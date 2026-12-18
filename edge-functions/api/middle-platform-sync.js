@@ -4,7 +4,7 @@
  * - POST /api/middle-platform-sync               单条批改完成工单 Webhook 实时接收
  * - POST /api/middle-platform-sync?op=batch      批量同步/补推（最多 200 条）
  * - GET  /api/middle-platform-sync?op=config     查询当前同步月份白名单与最近日志
- * - PUT  /api/middle-platform-sync?op=config     组长口令 (jhss) 更新允许月份/卷次映射
+ * - PUT  /api/middle-platform-sync?op=config     组长会话 更新允许月份/卷次映射
  * - GET  /api/middle-platform-sync?op=lookup&workOrderId=...  中台小按钮反查直达报告链接
  *
  * 准入规则（默认）：
@@ -31,72 +31,127 @@ const { getStore } = __pagesBlobModule;
 const STORE_NAME = "jhss-baofen-shared";
 const STATE_KEY = "shared_db_v1.json";
 
-function jsonResp(obj, status = 200) {
-  return new Response(JSON.stringify(obj), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store, no-cache, must-revalidate",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+// BEGIN EDGE ACCESS CHECKS
+// Injected into each standalone handler by security/sync.py. No ambient process credentials.
+const SITE = "https://baofen.jhss.vip";
+const COOKIE = "__Host-baofen";
+const SESSION_SECONDS = 604800;
+const utf8 = new TextEncoder();
+const hex = bytes => Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+const randomHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+const unhex = s => Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
+const setting = (ctx,key) => typeof ctx.env?.[key]==="string" ? ctx.env[key].trim() : "";
+function rejectRequest(status,message,code) { throw Object.assign(new Error(message),{status,code}); }
+const policyHeaders = {
+  "Strict-Transport-Security":"max-age=31536000; includeSubDomains",
+  "X-Content-Type-Options":"nosniff", "X-Frame-Options":"SAMEORIGIN",
+  "Referrer-Policy":"no-referrer", "Permissions-Policy":"camera=(), microphone=(), geolocation=()",
+  "X-Robots-Tag":"noindex, nofollow",
+  "Content-Security-Policy":"default-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
+};
+function jsonResp(obj,status=200,extra={}) {
+  return new Response(JSON.stringify(obj),{status,headers:{
+    ...policyHeaders,"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store",
+    "Access-Control-Allow-Origin":SITE,"Access-Control-Allow-Credentials":"true",
+    "Access-Control-Allow-Methods":"GET, POST, PUT, OPTIONS",
+    "Access-Control-Allow-Headers":"Content-Type, X-Requested-With, X-Baofen-Parts, X-Baofen-Version",
+    "Vary":"Origin, Cookie",...extra
+  }});
 }
-
-// BEGIN EDGE ACCESS CHECKS — kept inline so every deployed handler is self-contained.
-function setting(context, key) {
-  const raw = context.env?.[key] ?? (typeof process !== "undefined" ? process.env?.[key] : "");
-  return typeof raw === "string" ? raw.trim() : "";
-}
-function rejectRequest(status, message, code) {
-  throw Object.assign(new Error(message), {status, code});
-}
-async function equalSecret(a, b) {
-  const bytes = new TextEncoder();
-  const digests = await Promise.all([a,b].map(s => crypto.subtle.digest("SHA-256",bytes.encode(s))));
-  const left = new Uint8Array(digests[0]), right = new Uint8Array(digests[1]);
-  let different = 0;
-  for (let i=0;i<left.length;i++) different |= left[i] ^ right[i];
-  return different === 0;
-}
-async function requireStaff(context, admin=false) {
-  const secret = setting(context,"JHSS_STAFF_PROXY_SECRET");
-  if (!secret) rejectRequest(503,"教师身份网关尚未配置");
-  const headers = context.request.headers;
-  const credential = headers.get("X-JHSS-Staff-Key") || "";
-  if (!credential || !await equalSecret(secret,credential)) rejectRequest(401,"需要教师登录");
-  if (admin && headers.get("X-JHSS-Staff-Role") !== "admin") rejectRequest(403,"需要管理员权限");
-}
-function verifyWriteOrigin(context) {
-  if (["GET","HEAD","OPTIONS"].includes(context.request.method)) return;
-  const headers = context.request.headers, origin = headers.get("origin");
-  const allowed = [new URL(context.request.url).origin];
-  const publicBase = setting(context,"JHSS_PUBLIC_BASE_URL");
-  if (publicBase) allowed.push(new URL(publicBase).origin);
-  if (headers.get("sec-fetch-site")==="cross-site" || (origin && !allowed.includes(origin))) {
+function checkOrigin(req) {
+  const origin=req.headers.get("origin");
+  if (new URL(req.url).origin!==SITE || (origin!==null && origin!==SITE) || req.headers.get("sec-fetch-site")==="cross-site")
     rejectRequest(403,"请求来源无效");
-  }
 }
-async function limitedBody(request, maxBytes) {
-  if (Number(request.headers.get("content-length")) > maxBytes) rejectRequest(413,"请求体过大");
-  const reader=request.body?.getReader();
-  if (!reader) rejectRequest(400,"缺少请求体");
+function verifyWriteOrigin({request:req}) {
+  checkOrigin(req);
+  if (["GET","HEAD","OPTIONS"].includes(req.method)) return;
+  const h=req.headers;
+  let origin=h.get("origin");
+  if (origin===null) { try {origin=new URL(h.get("referer")).origin;}catch(_){} }
+  if (origin!==SITE || h.get("x-requested-with")!=="JHSS-Baofen") rejectRequest(403,"请从本站提交");
+  if (!/^application\/json(?:\s*;|$)/i.test(h.get("content-type")||"")) rejectRequest(415,"需要 JSON 请求");
+}
+function signingKey(ctx) {
+  const s=setting(ctx,"BAOFEN_SESSION_SECRET");
+  if (!/^[a-f0-9]{64}$/.test(s)) rejectRequest(503,"会话密钥尚未配置");
+  return s;
+}
+async function macKey(key,usage) {
+  return crypto.subtle.importKey("raw",utf8.encode(key),{name:"HMAC",hash:"SHA-256"},false,[usage]);
+}
+async function sign(ctx,message) {
+  return hex(await crypto.subtle.sign("HMAC",await macKey(signingKey(ctx),"sign"),utf8.encode(message)));
+}
+// Delegate MAC comparison to the native WebCrypto implementation. Never compare hex MACs as strings.
+async function timingSafeEqual(secret,input,sig) {
+  if (!/^[a-f0-9]{64}$/.test(sig)) return false;
+  return crypto.subtle.verify("HMAC",await macKey(secret,"verify"),unhex(sig),input);
+}
+async function requireStaff(ctx,leader=false) {
+  const token=(ctx.request.headers.get("cookie")||"").split(/;\s*/).find(t=>t.startsWith(COOKIE+"="))?.slice(COOKIE.length+1);
+  const m=/^v1\.(teacher|leader)\.(\d{10})\.([0-9a-f]{32})\.([a-f0-9]{64})$/.exec(token||"");
+  const now=Math.floor(Date.now()/1000);
+  if (!m || +m[2]<=now || +m[2]>now+SESSION_SECONDS ||
+      !await timingSafeEqual(signingKey(ctx),utf8.encode("session:"+token.slice(0,-65)),m[4]))
+    rejectRequest(401,"请登录教师工作台");
+  checkOrigin(ctx.request);
+  if (leader && m[1]!=="leader") rejectRequest(403,"此操作仅限组长");
+  return {role:m[1],expires:+m[2],sid:m[3]};
+}
+async function limitedBody(request,maxBytes) {
+  const cl=Number(request.headers.get("content-length"));
+  if (Number.isFinite(cl) && cl>maxBytes) rejectRequest(413,"请求体过大");
+  if (Number.isFinite(cl) && cl>0 && typeof request.arrayBuffer==="function") {
+    const ab=await request.arrayBuffer();
+    if (ab.byteLength>maxBytes) rejectRequest(413,"请求体过大");
+    if (ab.byteLength===0) rejectRequest(400,"缺少请求体");
+    return new Uint8Array(ab);
+  }
+  const reader=request.body?.getReader?.();
+  if (!reader) {
+    if (typeof request.arrayBuffer==="function") {
+      const ab=await request.arrayBuffer();
+      if (ab.byteLength>maxBytes) rejectRequest(413,"请求体过大");
+      if (ab.byteLength===0) rejectRequest(400,"缺少请求体");
+      return new Uint8Array(ab);
+    }
+    rejectRequest(400,"缺少请求体");
+  }
   const chunks=[]; let length=0;
   try {
-    while (true) {
+    while(true){
       const {value,done}=await reader.read();
-      if (done) break;
-      length+=value.byteLength;
-      if (length>maxBytes) { await reader.cancel(); rejectRequest(413,"请求体过大"); }
-      chunks.push(value);
+      if(done) break;
+      const view=value instanceof Uint8Array ? value
+        : ArrayBuffer.isView(value) ? new Uint8Array(value.buffer,value.byteOffset,value.byteLength)
+        : value instanceof ArrayBuffer ? new Uint8Array(value)
+        : utf8.encode(String(value));
+      length+=view.byteLength;
+      if(length>maxBytes){await reader.cancel();rejectRequest(413,"请求体过大");}
+      chunks.push(view);
     }
-  } finally { reader.releaseLock(); }
+  } finally {reader.releaseLock();}
+  if(length===0) rejectRequest(400,"缺少请求体");
   const bytes=new Uint8Array(length); let offset=0;
-  for (const chunk of chunks) { bytes.set(chunk,offset); offset+=chunk.byteLength; }
+  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
   return bytes;
 }
 function parseBody(bytes) {
-  try { return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes)); }
-  catch (_) { rejectRequest(400,"需要有效的 UTF-8 JSON 请求体"); }
+  let body;
+  try {body=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));}
+  catch(_){rejectRequest(400,"需要有效的 UTF-8 JSON 请求体");}
+  function visit(v,depth) {
+    if(typeof v==="number"&&!Number.isFinite(v)) rejectRequest(400,"数值越界");
+    if(!v || typeof v!=="object")return;
+    if(depth>24)rejectRequest(400,"数据嵌套过深");
+    for(const key of Object.keys(v)){
+      if(["__proto__","prototype","constructor"].includes(key))rejectRequest(400,"不支持的字段");
+      visit(v[key],depth+1);
+    }
+  }
+  visit(body,1);
+  return body;
 }
 // END EDGE ACCESS CHECKS
 
@@ -208,22 +263,17 @@ function patchConfig(current,patch) {
 }
 const hexBytes = b=>Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");
 async function verifyWebhookAuth(context,request,raw) {
-  const secret=setting(context,"JHSS_MP_WEBHOOK_SECRET"),token=setting(context,"JHSS_MP_API_TOKEN");
-  if(!secret&&!token)rejectRequest(503,"中台接收凭证尚未配置");
-  const hdr=request.headers;
-  if(hdr.has("x-jhss-signature")||hdr.has("x-jhss-timestamp")){
-    const ts=hdr.get("x-jhss-timestamp")||"",sig=(hdr.get("x-jhss-signature")||"").replace(/^sha256=/i,"");
-    if(!secret || !/^(?:\d{10}|\d{13})$/.test(ts)||!/^[a-f0-9]{64}$/i.test(sig)||
-       Math.abs(Math.floor(Date.now()/1000)-Math.floor(Number(ts)/(ts.length===13?1000:1)))>300)rejectRequest(401,"Webhook 签名或时间戳无效");
-    const prefix=new TextEncoder().encode(ts+"."), input=new Uint8Array(prefix.length+raw.length);
-    input.set(prefix);input.set(raw,prefix.length);
-    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
-    if(!await crypto.subtle.verify("HMAC",key,Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),input))rejectRequest(401,"Webhook 签名或时间戳无效");
-    return "hmac_sha256";
-  }
-  const bearer=(hdr.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1] || hdr.get("x-jhss-token") || "";
-  if(!token||!bearer||!await equalSecret(token,bearer))rejectRequest(401,"中台接收凭证无效");
-  return "bearer_token";
+  const secret=setting(context,"JHSS_MP_HMAC_SECRET");
+  if(secret.length<32) rejectRequest(503,"中台签名密钥未配置");
+  const ts=request.headers.get("x-jhss-timestamp")||"";
+  const sig=(request.headers.get("x-jhss-signature")||"").replace(/^sha256=/i,"").toLowerCase();
+  if(!/^(?:\d{10}|\d{13})$/.test(ts) ||
+     Math.abs(Math.floor(Date.now()/1000)-Math.floor(+ts/(ts.length===13?1000:1)))>300)
+    rejectRequest(401,"中台签名或时间戳无效");
+  const prefix=utf8.encode(ts+"."), input=new Uint8Array(prefix.length+raw.length);
+  input.set(prefix);input.set(raw,prefix.length);
+  if(!await timingSafeEqual(secret,input,sig))rejectRequest(401,"中台签名或时间戳无效");
+  return "hmac_sha256";
 }
 function points(raw) {
   if (typeof raw !== "number" && !(typeof raw === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw.trim()))) {
@@ -1182,6 +1232,9 @@ export async function onRequest(context) {
   const req=context.request,method=req.method.toUpperCase(),url=new URL(req.url),op=url.searchParams.get("op")||"";
   const origin=setting(context,"JHSS_PUBLIC_BASE_URL") || "";
   try {
+    if(setting(context,"JHSS_MP_HMAC_SECRET").length<32)rejectRequest(503,"中台签名密钥未配置");
+    checkOrigin(req);
+    if(method==="OPTIONS")return jsonResp({ok:true});
     if(method==="GET" && ["","config","lookup"].includes(op)){
       await requireStaff(context);
       const db=await readFullDb(getStrongStore(context));
@@ -1199,7 +1252,7 @@ export async function onRequest(context) {
       }));
     }
     if(method!=="POST" || !["","batch"].includes(op))return jsonResp({detail:"不支持的请求方式"},405);
-    const raw=await limitedBody(req,2100000),auth=await verifyWebhookAuth(context,req,raw),body=parseBody(raw);
+    const raw=await limitedBody(req,1000000),auth=await verifyWebhookAuth(context,req,raw),body=parseBody(raw);
     const store=getStrongStore(context);
     const ingest=record=>transact(store,async db=>{
       const r=await buildIngestEvent(db,record,origin);

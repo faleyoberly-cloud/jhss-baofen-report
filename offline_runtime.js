@@ -111,6 +111,7 @@
     try { localGeneration(); }
     catch (error) { cacheError = "本机存储无法写入，已保留原始记录"; }
   }
+  window.addEventListener("baofen:lock",()=>{ DB=emptyHostedState(); invalidateEvalCache(); });
   window.baofenStateVersion = () => DB.version;
   const DEFAULT_RULES = deepClone(window.__OFFLINE_DB__.default_rules);
   const DIFFICULTY_LEVELS = deepClone(window.__OFFLINE_DB__.difficulty_levels);
@@ -219,7 +220,7 @@
     if (opts.body && new TextEncoder().encode(opts.body).length > 1000000)
       throw Object.assign(new Error("提交超过 1 MB，请拆分文件后再提交"),{status:413});
     const parts = await seedParts();
-    const headers = {...opts.headers};
+    const headers = {...opts.headers,...(payload ? {"X-Requested-With":"JHSS-Baofen"} : {})};
     if (parts.size) headers["X-Baofen-Parts"] = [...parts.keys()].join(",");
     for (let attempt=0; ; attempt++) {
       try {
@@ -278,19 +279,12 @@
           if (refresh && !silent && typeof toast === "function") toast("已是云端最新数据", "success");
           return true;
         }
-        const cloudKeys = new Set((data.db?.syllabuses || []).map(BaofenStateModel.syllabusKey));
-        const needsSyllabus = (window.__OFFLINE_DB__.syllabuses || []).some(x=>!cloudKeys.has(BaofenStateModel.syllabusKey(x)));
-        const englishSeed=window.__OFFLINE_DB__.papers.find(p=>p.id==="summer_2026_english");
-        const needsEnglish=englishSeed?.questions.some(q=>q.sub_questions?.length) &&
-          !data.db?.papers.find(p=>p.id===englishSeed.id)?.sub_questions_version;
-        if (!data.initialized || needsEnglish || needsSyllabus || window.__OFFLINE_DB__.papers.some(p => !data.db.papers.some(x => x.id === p.id))) {
-          data = await cloudRequest({action: "init_seed", seed: seedData()});
-        }
+        if (!data.initialized || !data.db) throw Object.assign(new Error("未找到原有工作区，请组长核对云端存储绑定。系统不会自动初始化。"),{status:503});
         changed = adoptCloud(data);
       } catch (err) {
-        const revoked=hosted && CLOUD.enabled && (err.status===401 || err.status===403);
+        const revoked=hosted && CLOUD.enabled && (err.status===401);
       CLOUD.unavailable = Boolean(hosted || DB.cloudBound || err.status !== 404);
-      if (revoked) { CLOUD.enabled=false; DB=emptyHostedState(); invalidateEvalCache(); location.reload(); }
+      if (revoked) { CLOUD.enabled=false; DB=emptyHostedState(); invalidateEvalCache(); window.BaofenSession?.lock(); }
         CLOUD.lastError = err;
         updateCloudStatusUI();
         if (refresh && !silent && typeof toast === "function") toast(isShared() ? err.message : "数据保存在本机浏览器");
@@ -576,8 +570,8 @@
     const gs = sr.grades || [];
     const rec = (idx) => {
       const g = gs[idx];
-      if (g.min === null || idx === gs.length - 1) return `"${g.grade}"`;
-      return `IF(${finalCell}>=${g.min},"${g.grade}",${rec(idx + 1)})`;
+      if (g.min === null || idx === gs.length - 1) return `"${String(g.grade).replace(/"/g, '""')}"`;
+      return `IF(${finalCell}>=${g.min},"${String(g.grade).replace(/"/g, '""')}",${rec(idx + 1)})`;
     };
     return rec(0);
   }
@@ -1242,7 +1236,7 @@
 
   window.fetch = async function (input, init = {}) {
     const urlStr = typeof input === "string" ? input : input.url;
-    if (!urlStr.startsWith("/api/") || urlStr.startsWith("/api/cloud-state") || (urlStr.startsWith("/api/share-plan") && origFetch && ["http:", "https:"].includes(location.protocol))) {
+    if (urlStr.startsWith("/api/auth") || !urlStr.startsWith("/api/") || urlStr.startsWith("/api/cloud-state") || (urlStr.startsWith("/api/share-plan") && origFetch && ["http:", "https:"].includes(location.protocol))) {
       return origFetch ? origFetch(input, init) : jsonResp({ detail: "offline" }, 404);
     }
 
@@ -1654,21 +1648,19 @@
       // PUT /api/rules/lock
       if (method === "PUT" && path === "/api/rules/lock") {
         const body = JSON.parse(init.body || "{}");
-        await commitMutation({action: "set_leader_lock", locked: Boolean(body.locked), leader_code: body.leader_code || "", ...versionGuard});
+        await commitMutation({action: "set_leader_lock", locked: Boolean(body.locked), ...versionGuard});
         return jsonResp({ status: "ok", leader_locked: Boolean(DB.leader_locked) });
       }
 
       // PUT /api/rules
       if (method === "PUT" && path === "/api/rules") {
-        const leaderCode = decodeURIComponent(new Headers(init.headers || {}).get("X-Leader-Code") || "");
-        await commitMutation({action: "update_rules", base_rules:STATE.bootstrap?.rules, rules: JSON.parse(init.body), leader_code: leaderCode, ...versionGuard});
+        await commitMutation({action: "update_rules", base_rules:STATE.bootstrap?.rules, rules: JSON.parse(init.body), ...versionGuard});
         return jsonResp({ status: "ok", rules: DB.rules });
       }
 
       // POST /api/rules/reset
       if (method === "POST" && path === "/api/rules/reset") {
-        const leaderCode = decodeURIComponent(new Headers(init.headers || {}).get("X-Leader-Code") || "");
-        await commitMutation({action: "update_rules", rules: {...deepClone(DEFAULT_RULES), "语文":DB.rules["语文"]}, leader_code: leaderCode, ...versionGuard});
+        await commitMutation({action: "update_rules", rules: {...deepClone(DEFAULT_RULES), "语文":DB.rules["语文"]}, ...versionGuard});
         return jsonResp({ status: "ok", rules: DB.rules });
       }
 
@@ -1688,8 +1680,7 @@
       if (path === "/api/middle-platform/config" && method === "PUT") {
         if (hosted) return origFetch("/api/middle-platform-sync?op=config",init);
         const body = JSON.parse(init.body || "{}");
-        const leaderCode = "";
-        await commitMutation({action: "set_mp_config", config: body, leader_code: leaderCode, ...versionGuard});
+        await commitMutation({action: "set_mp_config", config: body, ...versionGuard});
         return jsonResp({ok: true, config: DB.mp_config || BaofenStateModel.defaultMpConfig()});
       }
       if (path === "/api/middle-platform/lookup" && method === "GET") {

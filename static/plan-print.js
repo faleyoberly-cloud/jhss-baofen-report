@@ -406,7 +406,15 @@ const PlanPrint = (() => {
     if (edition === "teacher") {
       return subjects.flatMap((s) => teacherSinglePages(s, settings, assets));
     }
-    return [...(subjects.length > 1 ? [parentMultiCover(subjects, settings, assets, offset)] : []), ...subjects.flatMap((s) => parentSinglePages(s, settings, assets))];
+    if(new Set(subjects.map(s=>s.row.name.trim())).size>1)throw Error("请核对报告学生");
+    const result=[...(subjects.length > 1 ? [parentMultiCover(subjects, settings, assets, offset)] : []), ...subjects.flatMap((s) => parentSinglePages(s, settings, assets))];
+    // Only rendered fields leave the teacher document. Never serialize a score model into a report.
+    const scrub = value => String(value).replace(/(?:\+?86[ -]?)?1[3-9](?:[ -]?\d){9}/g,"[已隐藏]");
+    return result.map(({html,section,owner,duplex})=>{
+      if (/\b(?:scores|tiers|student_no|student_id|band_rates|sub_score_history)\b|<\s*(?:script|iframe|object)\b/i.test(html))
+        throw Error("家长报告包含内部字段，请检查评语或课纲");
+      return {html:scrub(html),section:scrub(section),owner:scrub(owner),duplex};
+    });
   }
 
   function fitPages() {
@@ -440,7 +448,7 @@ const PlanPrint = (() => {
   }
 
   function documentHTML(pagesList, title, assets) {
-    return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title><style>${assets.css}</style></head><body class="plan-output"><main class="jh-book">${pagesList.map((p, i) => `<article class="bp-page${p.duplex ? " bp-page-duplex" : ""}"><div class="bp-flow">${p.html}</div><footer class="bp-foot"><span>家辉高中私塾高三保分</span><span>${h(p.owner)} · ${h(p.section)}　 ${String(i + 1).padStart(2, "0")} / ${String(pagesList.length).padStart(2, "0")}</span></footer></article>`).join("")}</main><script>(${fitPages.toString()})();</` + `script></body></html>`;
+    return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>${h(String(title).replace(/1[3-9]\d{9}/g,"[已隐藏]"))}</title><style>${assets.css}</style></head><body class="plan-output"><main class="jh-book">${pagesList.map((p, i) => `<article class="bp-page${p.duplex ? " bp-page-duplex" : ""}"><div class="bp-flow">${p.html}</div><footer class="bp-foot"><span>家辉高中私塾高三保分</span><span>${h(p.owner)} · ${h(p.section)}　 ${String(i + 1).padStart(2, "0")} / ${String(pagesList.length).padStart(2, "0")}</span></footer></article>`).join("")}</main><script>(${fitPages.toString()})();</` + `script></body></html>`;
   }
 
   return { pages, documentHTML, radarSVG };

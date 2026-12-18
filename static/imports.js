@@ -15,7 +15,7 @@ const PaperImports = (() => {
   function dialog(id, title) {
     const dlg=document.createElement("dialog");
     dlg.id=id; dlg.className="import-dialog"; dlg.setAttribute("aria-labelledby",id+"Title");
-    dlg.innerHTML=`<div class="imp-head"><h2 id="${id}Title">${title}</h2><button class="btn btn-sm imp-close" type="button">关闭</button></div><div class="imp-body"></div>`;
+    dlg.innerHTML=`<div class="imp-head"><h2 id="${esc(id)}Title">${esc(title)}</h2><button class="btn btn-sm imp-close" type="button">关闭</button></div><div class="imp-body"></div>`;
     dlg.querySelector(".imp-close").onclick=()=>dlg.close();
     dlg.addEventListener("close",()=>dlg.remove(),{once:true});
     document.body.appendChild(dlg);return dlg;

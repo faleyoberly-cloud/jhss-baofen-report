@@ -7,6 +7,7 @@ import os
 import json
 from typing import Dict, List, Any, Optional
 import openpyxl
+import re
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
@@ -55,6 +56,17 @@ BORDER_ALL = Border(left=THIN_SIDE, right=THIN_SIDE, top=THIN_SIDE, bottom=THIN_
 ALIGN_CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
 ALIGN_LEFT = Alignment(horizontal="left", vertical="center", wrap_text=True)
 ALIGN_RIGHT = Alignment(horizontal="right", vertical="center", wrap_text=True)
+
+
+def excel_input(value):
+    """Escape untrusted text before openpyxl can infer a formula. Keep real numbers numeric."""
+    if isinstance(value, dict):
+        return {k: excel_input(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [excel_input(v) for v in value]
+    if isinstance(value, str) and re.match(r"^[\s\ufeff]*[=+@\-\t\r\n]", value):
+        return "'" + value
+    return value
 
 
 def _style_range(ws, min_col, min_row, max_col, max_row, font=None, fill=None, alignment=None, border=BORDER_ALL):
@@ -117,7 +129,7 @@ def _build_grade_formula(final_cell: str, subject: str, rules: Dict[str, Any]) -
     grades = subj_rule.get("grades", [])
 
     def rec(idx: int) -> str:
-        g = grades[idx]
+        g = {**grades[idx], "grade": str(grades[idx]["grade"]).replace('"', '""')}
         if g["min"] is None or idx == len(grades) - 1:
             return f'"{g["grade"]}"'
         return f'IF({final_cell}>={g["min"]},"{g["grade"]}",{rec(idx + 1)})'
@@ -227,6 +239,7 @@ def build_paper_analysis_workbook(
     - Sheet 3: 使用说明
     - Sheet 4 (可选): 全班保分汇总（当传入 cohort_eval 时生成）
     """
+    paper, student, cohort_eval = map(excel_input, (paper, student, cohort_eval))
     rules = rules or DEFAULT_RULES
     subject = paper["subject"]
     questions = paper["questions"]
@@ -723,6 +736,7 @@ def build_summer_validation_workbook(
     rules: Optional[Dict[str, Any]] = None,
 ) -> openpyxl.Workbook:
     """生成《暑期五科保分计算逻辑验证总表.xlsx》"""
+    papers, students_by_paper = map(excel_input, (papers, students_by_paper))
     rules = rules or DEFAULT_RULES
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -829,6 +843,7 @@ def build_cc_cr_export_workbook(
     CC / CR 端口标准 6 列对比导出表（面向教务/咨询/学管老师直接筛选与导入）：
     1. 学生姓名 | 2. 学科 | 3. 试卷得分 | 4. 实际保分目标 | 5. AI保分目标 | 6. 差值(AI保分−实际保分)
     """
+    papers, students_by_paper = map(excel_input, (papers, students_by_paper))
     rules = rules or DEFAULT_RULES
     wb = openpyxl.Workbook()
     ws = wb.active

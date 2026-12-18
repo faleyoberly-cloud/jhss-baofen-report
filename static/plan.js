@@ -8,7 +8,8 @@ window.PlanStudio = (() => {
 
   async function embeddedLogo(theme) {
     const src = document.querySelector(`.brand-box .logo-for-${theme}`).src;
-    if (src.startsWith("data:")) return src;
+    if (/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(src)) return src;
+    if(new URL(src,location.href).origin!==location.origin)throw Error("品牌图像来源无效");
     const response = await fetch(src);
     if (!response.ok) throw Error("品牌图像读取失败");
     const blob = await response.blob();
@@ -105,7 +106,7 @@ window.PlanStudio = (() => {
       <button type="button" class="btn btn-primary" data-action="print-parent">下载家长版 PDF</button>
     </footer>`;
     document.body.append(dialog);
-    dialog.addEventListener("close", () => { session = null; dialog.querySelector("iframe").removeAttribute("srcdoc"); });
+    dialog.addEventListener("close", () => { if(dialog.open)return; session = null; dialog.querySelector("iframe").removeAttribute("srcdoc"); });
     dialog.addEventListener("click", handleClick);
     dialog.addEventListener("change", handleChange);
     dialog.addEventListener("input", (e) => {
@@ -174,7 +175,9 @@ window.PlanStudio = (() => {
     enable(false);
     status("正在读取");
     d.querySelector(".studio-actions [data-action=download]").textContent = batch ? "打包 HTML ZIP" : "下载独立 HTML";
-    d.querySelector(".studio-actions [data-action=share]").hidden = batch;
+    const shareButton=d.querySelector(".studio-actions [data-action=share]");
+    shareButton.hidden=batch && location.protocol==="file:";
+    if(location.protocol!=="file:")shareButton.textContent=batch?"批量生成家长链接":"生成家长手机链接";
     try {
       const [source, brand] = await Promise.all([ensurePaperLoaded(paperId), assets()]);
       const rows = new Map(source.cohort.results.map(row => [row.student_id, row]));
@@ -384,7 +387,7 @@ window.PlanStudio = (() => {
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   }
 
-  const safeName = (s) => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
+  const safeName = (s) => String(s).replace(/(?:\+?86[ -]?)?1[3-9](?:[ -]?\d){9}/g,"已隐藏").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
 
   function printDocument(html) {
     const frame = document.createElement("iframe");
@@ -410,7 +413,7 @@ window.PlanStudio = (() => {
     button.disabled=true;button.textContent="处理中…";
     try {await runClick({target:button});}
     finally {
-      setTimeout(()=>{busy.delete(button);button.innerHTML=label;button.disabled=!session?.selected.size;},400);
+      setTimeout(()=>{busy.delete(button);button.innerHTML=label;button.disabled=!session?.selected.size;},button.dataset.action==="share"?0:400);
     }
   }
   async function runClick(e) {
@@ -502,6 +505,32 @@ window.PlanStudio = (() => {
           toast("已下载当前学生的家长报告", "success");
           return;
         }
+        if(s.batch){
+          const selected=s.people.filter(v=>s.selected.has(v.id));
+          const rows=[{cells:["学生","学科","有效期至","专属链接（仅单独发送给对应家长）"]}];
+          enable(false);
+          const started=Date.now();
+          try{
+            for(const person of selected){
+              if(s!==session)break;
+              if(rows.length>1 && (rows.length-1)%60===0)await new Promise(r=>setTimeout(r,61000));
+              if(s!==session)break;
+              status("正在生成 "+rows.length+" / "+selected.length);
+              const subjects=chosenSubjectsFor(person);
+              const overrides=Object.fromEntries(Object.entries(person.configs).map(([k,v])=>[k,v.override]));
+              const payload=ExpertCopy.buildParentSharePayload(person,subjects,s.settings,overrides);
+              const {shareUrl,expires}=await ShareView.createLink(payload,()=>s===session);
+              rows.push({cells:[person.name,subjects.map(x=>x.paper.subject).join("、"),expires,shareUrl]});
+            }
+          }finally{
+            if(rows.length>1 && !document.documentElement.classList.contains("staff-locked")){
+              save(WorkbookTools.buildXlsxBlob([{name:"专属链接",widths:[20,24,18,90],rows}]),"家长链接_仅供教师分发_"+started+".xlsx");
+            }
+            if(s===session)enable(true);
+          }
+          status("已生成 "+(rows.length-1)+" 份链接。请逐条发送，勿转发整张表。");
+          return;
+        }
         const chosen = chosenSubjectsFor(p);
         const overrides = Object.fromEntries(Object.entries(p.configs).map(([k, cfg]) => [k, cfg.override]));
         const payload = ExpertCopy.buildParentSharePayload(p, chosen, s.settings, overrides);
@@ -553,7 +582,7 @@ window.PlanStudio = (() => {
         while (used.has(name)) name = `${base}_${++i}${suffix}`;
         used.add(name);
         files.push({ name, data: PlanPrint.documentHTML(pages, `${v.name} · 家辉保分报告（${edName}）`, s.brand) });
-        links.push(`<li><a href="${h(encodeURIComponent(name))}">${h(v.name)} · ${h([...v.chosen].join("、"))} · ${pages.length} 页</a></li>`);
+        links.push(`<li><a href="${h(encodeURIComponent(name))}">${h(safeName(v.name))} · ${h([...v.chosen].join("、"))} · ${pages.length} 页</a></li>`);
       }
       files.push({ name: "批量保分报告目录总览.html", data: `<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>批量保分报告目录</title><body style="max-width:44rem;margin:3rem auto;padding:1rem;color:#38234e;font:16px/2 system-ui"><h1>家辉高中私塾 · 保分报告目录（${edName}）</h1><p>${h(s.settings.date)}　共 ${files.length} 份</p><ol>${links.join("")}</ol></body></html>` });
       save(WorkbookTools.makeZip(files), `家辉高中私塾_批量保分报告_${edName}_${s.settings.date || labelDate()}.zip`);

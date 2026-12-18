@@ -95,7 +95,7 @@ function esc(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;").replace(/'/g,"&#39;");
 }
 
 function toast(msg, typeOrDuration = "info", duration = 3200) {
@@ -373,7 +373,7 @@ function pageActions() {
 
 function actionButton(item, className) {
   const label = `${ico(item.icon,16)}<span>${item.label}</span>`;
-  return item.href ? `<a class="${className}" href="${baofenApiHref(item.href)}" download>${label}</a>` :
+  return item.href ? `<a class="${className}" href="${esc(baofenApiHref(item.href))}" download>${label}</a>` :
     `<button class="${className}" data-dismiss-sheet onclick="document.getElementById('actionSheet').close();${item.action}">${label}</button>`;
 }
 
@@ -1450,7 +1450,7 @@ function renderWsImportTab(paper) {
             <label>导入模式</label>
             <select class="input" id="impMode">
               <option value="append">追加导入（自动跳过完全重复学生）</option>
-              <option value="replace">覆盖当前全班后重新导入</option>
+              <option value="replace" ${window.baofenRole==="teacher"?"disabled":""}>覆盖当前全班后重新导入（仅组长）</option>
               <option value="contract_only">仅按姓名补录“合同/期望分数”列（保留现有小分）</option>
             </select>
           </div>
@@ -1737,7 +1737,7 @@ function pickTag(label) {
 function renderRulesView() {
   const root = document.getElementById("mainContent");
   const subjects = ["语文", "数学", "英语", "物理", "化学"];
-  const locked = RulePresets.isLocked();
+  const locked = window.baofenRole==="teacher" || RulePresets.isLocked();
   const savedHint = STATE.lastRuleSavedAt
     ? `<span class="rule-saved-badge" id="ruleSavedBadge">✓ 已保存生效 · ${esc(STATE.lastRuleSavedAt)}</span>`
     : `<span class="rule-saved-badge" id="ruleSavedBadge" hidden></span>`;
@@ -1759,7 +1759,7 @@ function renderRulesView() {
         </div>
       </div>
 
-      ${locked ? `<div class="leader-lock-banner" role="status">🔒 当前已开启<b>组长锁定</b>，自定义回收比例、分学科切换及物化等第线处于保护状态。请由管理员取消锁定后修改。</div>` : ""}
+      ${window.baofenRole==="teacher" ? `<div class="leader-lock-banner">教师可以查看规则和试算。保存修改及管理试卷请使用组长账号。</div>` : locked ? `<div class="leader-lock-banner" role="status">🔒 当前已开启<b>组长锁定</b>，自定义回收比例、分学科切换及物化等第线处于保护状态。请由管理员取消锁定后修改。</div>` : ""}
       ${RulePresets.selector("official", STATE.rules)}
       <div class="table-wrap">
         <table class="data-table">
@@ -1835,7 +1835,7 @@ function renderRulesView() {
       </div>
     </div>
 
-    <section class="card rule-calibration-note"><h2>校准说明</h2><p>语文默认沿用原四档，支持教研按需微调。数学和英语依据暑期签约实测与上海春秋考难度梯度校准（英语同步适配 76 小题精细结构）。物理和化学结合内部测试卷较上海等级考偏难 8~10 分的题目实测数据及保 A 风控线校准，物理推荐 B- 线为 73 分，化学为 65 分。</p><p>暑期、12 月、寒春及后续新增试卷均可分学科独立选用推荐系数、二模系数或自定义系数；开启「组长锁定」后，修改须输入组长口令 <code>jhss</code> 解锁。</p></section>
+    <section class="card rule-calibration-note"><h2>校准说明</h2><p>语文默认沿用原四档，支持教研按需微调。数学和英语依据暑期签约实测与上海春秋考难度梯度校准（英语同步适配 76 小题精细结构）。物理和化学结合内部测试卷较上海等级考偏难 8~10 分的题目实测数据及保 A 风控线校准，物理推荐 B- 线为 73 分，化学为 65 分。</p><p>暑期、12 月、寒春及后续新增试卷均可分学科独立选用推荐系数、二模系数或自定义系数；开启「组长锁定」后，仅组长可解锁并修改规则。</p></section>
     ${Management.panel()}
     ${PaperImports.syllabusPanel()}
     <div class="card">

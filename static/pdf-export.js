@@ -119,6 +119,8 @@ const PdfExport = (() => {
       const src = img.getAttribute("src") || "";
       if (!src || src.startsWith("data:")) continue;
       try {
+        const resolved=new URL(src,location.href);
+        if(resolved.origin!==location.origin || !["https:","http:","blob:","file:"].includes(resolved.protocol))continue;
         const loader = new Image();
         loader.crossOrigin = "anonymous";
         await new Promise((resolve, reject) => {

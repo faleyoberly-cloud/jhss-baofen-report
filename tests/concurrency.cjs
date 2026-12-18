@@ -37,7 +37,8 @@ const store={
   entries.set(k,structuredClone(v));
  }
 };
-const staff=randomBytes(16).toString('hex');
+const {session,env,site}=require('./session-fixture.cjs');
+const staff=session('leader');
 const script=new vm.Script(source+'\ngetStrongStore=()=>fixtureStore;onRequest');
 function instance(){
  return script.runInNewContext({fixtureStore:store,Request,Response,Headers,URL,URLSearchParams,Uint8Array,TextDecoder,TextEncoder,crypto:webcrypto,structuredClone,setTimeout,console});
@@ -45,9 +46,9 @@ function instance(){
 const handlers=Array.from({length:100},instance);
 const server=http.createServer(async(req,res)=>{
  const chunks=[];for await(const c of req)chunks.push(c);
- const request=new Request('http://localhost/api/cloud-state',{method:'POST',body:Buffer.concat(chunks),headers:{'X-JHSS-Staff-Key':staff}});
+ const request=new Request(site+'/api/cloud-state',{method:'POST',body:Buffer.concat(chunks),headers:staff});
  const response=await metrics.run({count:0},()=>handlers[+req.url.slice(1)]({
-   request,env:{JHSS_STAFF_PROXY_SECRET:staff},waitUntil(p){pending.push(p)}
+   request,env,waitUntil(p){pending.push(p)}
  }));
  res.writeHead(response.status);res.end(Buffer.from(await response.arrayBuffer()));
 });
@@ -80,7 +81,7 @@ async function main(){
  }));
  const wall_ms=Math.round(performance.now()-start);
  await Promise.all(pending);
- const read=async(query='')=>instance()({env:{JHSS_STAFF_PROXY_SECRET:staff},request:new Request('http://localhost/api/cloud-state'+query,{headers:{'X-JHSS-Staff-Key':staff}})});
+ const read=async(query='')=>instance()({env,request:new Request(site+'/api/cloud-state'+query,{headers:staff})});
  const cold=await(await read()).json(),db=cold.db;
  const unchanged=await(await read('?since='+cold.version)).text();
  let missing=0;

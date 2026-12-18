@@ -51,7 +51,7 @@ from excel_builder import (
     build_paper_analysis_workbook,
     build_summer_validation_workbook,
     build_cc_cr_export_workbook,
-    workbook_to_bytes,
+    workbook_to_bytes, excel_input,
     FILL_TITLE,
     FILL_HEADER,
     FILL_INPUT,
@@ -731,7 +731,7 @@ def api_update_syllabus(payload: Dict[str,Any]):
 @app.get("/api/export/paper-import-template")
 def api_paper_template(subject: str = "物理"):
     _require(subject in _SUBJECTS, "学科无效")
-    return _excel_response(workbook_to_bytes(paper_io.paper_template(subject, load_papers())), f"{subject}_标准保分卷导入模板.xlsx")
+    return _excel_response(workbook_to_bytes(paper_io.paper_template(subject, excel_input(load_papers()))), f"{subject}_标准保分卷导入模板.xlsx")
 
 
 async def _paper_upload(file):
@@ -1187,7 +1187,7 @@ def api_search_tags(subject: str, q: str = Query("", max_length=60), limit: int 
 # Excel Export Endpoints
 # ---------------------------------------------------------------------------
 def _excel_response(data: bytes, filename: str):
-    encoded = quote(filename)
+    encoded = quote(filename, safe="")
     headers = {
         "Content-Disposition": f"attachment; filename=\"export.xlsx\"; filename*=UTF-8''{encoded}",
     }
@@ -1201,6 +1201,7 @@ def _excel_response(data: bytes, filename: str):
 def _build_import_template(paper: Dict[str, Any]) -> openpyxl.Workbook:
     wb = openpyxl.Workbook()
     ws = wb.active
+    paper = excel_input(paper)
     ws.title = paper["subject"]
     qs = paper["questions"]
 

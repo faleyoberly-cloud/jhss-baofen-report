@@ -2,9 +2,11 @@
 const ShareView = (() => {
   const h = value => String(value ?? "").replace(/[&<>"']/g,
     c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const tokenPattern = /^jh[0-9a-f]{32}$/;
+  const tokenPattern = /^jh[0-9a-f]{32}\.\d{13}\.[a-f0-9]{64}$/;
+  // The separate Python gateway issues opaque 128-bit IDs. The Edge build removes this compatibility branch.
+  const validId = id => tokenPattern.test(id) || /^jh[0-9a-f]{32}$/.test(id);
   const colorPattern = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
-  const text = value => typeof value === "string" ? value.slice(0, 1200) : "";
+  const text = value => typeof value === "string" ? value.replace(/(?:\+?86[ -]?)?1[3-9](?:[ -]?\d){9}/g,"[已隐藏]").slice(0, 1200) : "";
   // Historical reports retain the original snapshot on the server. Modernize labels at display time.
   const displayText = value => text(value)
     .replaceAll("家校" + "协同配合", "阶段跟进")
@@ -15,7 +17,7 @@ const ShareView = (() => {
   const map = (list, fn, limit=80) => Array.isArray(list) ? list.slice(0,limit).filter(item => item && typeof item === "object" && !Array.isArray(item)).map(fn) : [];
   const words = list => Array.isArray(list) ? list.slice(0,16).map(text).filter(Boolean) : [];
   const fields = (item, keys) => Object.fromEntries(keys.map(key => [key,text(item[key])]));
-  const color = value => colorPattern.test(value) ? value : "#725491";
+  const color = value => typeof value==="string" && colorPattern.test(value) ? value : "#725491";
 
   function publicSnapshot(plan) {
     const subjects = map(plan?.subjects, s => ({
@@ -59,22 +61,30 @@ const ShareView = (() => {
     if (typeof toast === "function") toast(okLabel + "，可直接粘贴发微信给家长", "success");
   }
 
-  async function createAndShowModal(payload) {
-    let shareUrl, expires = "";
-    try {
+  async function createLink(payload, retryBatch=false) {
       payload = publicSnapshot(payload);
       const res = await fetch(new URL("./api/share-plan", location.href).href, {
         method:"POST", credentials:"same-origin", cache:"no-store",
-        headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
+        headers:{"Content-Type":"application/json","X-Requested-With":"JHSS-Baofen"}, body:JSON.stringify(payload)
       });
+      if(res.status===429 && retryBatch){
+        await new Promise(resolve=>setTimeout(resolve,61000));
+        if(!retryBatch())throw Error("批量生成已停止");
+        return createLink(payload);
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw Error(res.status===401 || res.status===403 ? "请在已授权的教师工作台重新登录。" : "生成家长链接失败，请稍后重试。");
-      if (!tokenPattern.test(data.id) || typeof data.url!=="string" || !data.url) throw Error("服务未返回有效家长链接。");
+      if (!validId(data.id) || typeof data.url!=="string" || !data.url) throw Error("服务未返回有效家长链接。");
       const url=new URL(data.url, location.href);
-      if (!(url.protocol==="https:" || (url.protocol==="http:" && url.origin===location.origin)) || url.username || url.password ||
+      if ((tokenPattern.test(data.id) && url.origin!==location.origin) || !(url.protocol==="https:" || (url.protocol==="http:" && url.origin===location.origin)) || url.username || url.password ||
           !/\/share(?:\.html)?$/.test(url.pathname) || url.searchParams.get("share")!==data.id) throw Error("家长链接地址无效。");
-      shareUrl=url.href;
-      if (typeof data.expires_at==="string") expires=data.expires_at.slice(0,10);
+      return {shareUrl:url.href,expires:typeof data.expires_at==="string"?data.expires_at.slice(0,10):""};
+  }
+
+  async function createAndShowModal(payload) {
+    let shareUrl, expires;
+    try {
+      ({shareUrl,expires}=await createLink(payload));
     } catch (err) {
       if (typeof toast === "function") toast(err.message || "生成家长链接失败", "error");
       return;
@@ -259,10 +269,10 @@ const ShareView = (() => {
     document.body.appendChild(root);
     try {
       const id = new URLSearchParams(location.search).get("share");
-      if (!tokenPattern.test(id || "")) throw Error("链接已失效，请联系老师重新生成。");
+      if (!validId(id || "")) throw Error("链接已失效，请联系老师重新生成。");
       const endpoint=new URL("./api/share-plan",location.href);
       endpoint.searchParams.set("id",id);
-      const res = await fetch(endpoint, {cache:"no-store", credentials:"omit", referrerPolicy:"no-referrer"});
+      const res = await fetch(endpoint, {cache:"default", credentials:"omit", referrerPolicy:"no-referrer"});
       if (res.status===404 || res.status===410) throw Error("链接已失效，请联系老师重新生成。");
       const data=await res.json().catch(()=>({}));
       if (!res.ok || !data.ok || !data.plan) throw Error("报告暂时无法读取，请稍后重试。");
@@ -273,5 +283,5 @@ const ShareView = (() => {
     return true;
   }
 
-  return { isShareRoute, bootIfShareRoute, createAndShowModal, renderParentPage, publicSnapshot };
+  return { createLink, isShareRoute, bootIfShareRoute, createAndShowModal, renderParentPage, publicSnapshot };
 })();

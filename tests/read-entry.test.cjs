@@ -21,7 +21,7 @@ test("compact snapshot uses only exact local matches, preserves edits and falls 
   const client=read("offline_runtime.js"),api=read("edge-functions/api/cloud-state.js");
   const context=vm.createContext(env);
   const [index,expand]=vm.runInContext(client.slice(client.indexOf("  let partIndex;"),client.indexOf("  async function fetchCloudJSON"))+"\n[seedParts,expandState]",context);
-  const respond=vm.runInContext(api.slice(api.indexOf("function jsonResp("),api.indexOf("// BEGIN EDGE ACCESS CHECKS"))+
+  const respond=vm.runInContext(api.slice(api.indexOf("// BEGIN EDGE ACCESS CHECKS"),api.indexOf("// END EDGE ACCESS CHECKS"))+
      api.slice(api.indexOf("async function stateResponse("),api.indexOf("export async function onRequest("))+"\nstateResponse",context);
   const known=await index();
   const req=new Request("https://fixture.invalid/",{headers:{"X-Baofen-Parts":[...known.keys()].join(",")}});

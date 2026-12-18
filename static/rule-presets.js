@@ -35,7 +35,7 @@ const RulePresets = (() => {
   }
 
   function isLocked() {
-    return Boolean(STATE.bootstrap?.leader_locked);
+    return (typeof window!=="undefined" && window.baofenRole==="teacher") || Boolean(STATE.bootstrap?.leader_locked);
   }
 
   async function toggleLeaderLock(wantLocked) {
@@ -52,7 +52,7 @@ const RulePresets = (() => {
       await fetchBootstrap();
       pending = false;
       if (STATE.view === "rules") renderRulesView();
-      toast(wantLocked ? "已开启组长锁定：修改系数与等第线须输入口令解锁" : "组长解锁成功，现在可以修改各科系数与等第线", "success");
+      toast(wantLocked ? "已开启组长锁定：组长解锁后方可修改系数与等第线" : "组长解锁成功，现在可以修改各科系数与等第线", "success");
     } catch (e) {
       pending = false;
       toast(e.message || "操作失败", "error");

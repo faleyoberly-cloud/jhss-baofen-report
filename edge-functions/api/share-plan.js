@@ -24,72 +24,166 @@ const { getStore } = __pagesBlobModule;
 const STORE_NAME = "jhss-baofen-shared";
 const MAX_AGE_MS=30*86400000;
 
-function jsonResp(obj, status = 200) {
-  return new Response(JSON.stringify(obj), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store, no-cache, must-revalidate",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+// BEGIN EDGE ACCESS CHECKS
+// Injected into each standalone handler by security/sync.py. No ambient process credentials.
+const SITE = "https://baofen.jhss.vip";
+const COOKIE = "__Host-baofen";
+const SESSION_SECONDS = 604800;
+const utf8 = new TextEncoder();
+const hex = bytes => Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+const randomHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+const unhex = s => Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
+const setting = (ctx,key) => typeof ctx.env?.[key]==="string" ? ctx.env[key].trim() : "";
+function rejectRequest(status,message,code) { throw Object.assign(new Error(message),{status,code}); }
+const policyHeaders = {
+  "Strict-Transport-Security":"max-age=31536000; includeSubDomains",
+  "X-Content-Type-Options":"nosniff", "X-Frame-Options":"SAMEORIGIN",
+  "Referrer-Policy":"no-referrer", "Permissions-Policy":"camera=(), microphone=(), geolocation=()",
+  "X-Robots-Tag":"noindex, nofollow",
+  "Content-Security-Policy":"default-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
+};
+function jsonResp(obj,status=200,extra={}) {
+  return new Response(JSON.stringify(obj),{status,headers:{
+    ...policyHeaders,"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store",
+    "Access-Control-Allow-Origin":SITE,"Access-Control-Allow-Credentials":"true",
+    "Access-Control-Allow-Methods":"GET, POST, PUT, OPTIONS",
+    "Access-Control-Allow-Headers":"Content-Type, X-Requested-With, X-Baofen-Parts, X-Baofen-Version",
+    "Vary":"Origin, Cookie",...extra
+  }});
 }
-
-// BEGIN EDGE ACCESS CHECKS — kept inline so every deployed handler is self-contained.
-function setting(context, key) {
-  const raw = context.env?.[key] ?? (typeof process !== "undefined" ? process.env?.[key] : "");
-  return typeof raw === "string" ? raw.trim() : "";
-}
-function rejectRequest(status, message, code) {
-  throw Object.assign(new Error(message), {status, code});
-}
-async function equalSecret(a, b) {
-  const bytes = new TextEncoder();
-  const digests = await Promise.all([a,b].map(s => crypto.subtle.digest("SHA-256",bytes.encode(s))));
-  const left = new Uint8Array(digests[0]), right = new Uint8Array(digests[1]);
-  let different = 0;
-  for (let i=0;i<left.length;i++) different |= left[i] ^ right[i];
-  return different === 0;
-}
-async function requireStaff(context, admin=false) {
-  const secret = setting(context,"JHSS_STAFF_PROXY_SECRET");
-  if (!secret) rejectRequest(503,"教师身份网关尚未配置");
-  const headers = context.request.headers;
-  const credential = headers.get("X-JHSS-Staff-Key") || "";
-  if (!credential || !await equalSecret(secret,credential)) rejectRequest(401,"需要教师登录");
-  if (admin && headers.get("X-JHSS-Staff-Role") !== "admin") rejectRequest(403,"需要管理员权限");
-}
-function verifyWriteOrigin(context) {
-  if (["GET","HEAD","OPTIONS"].includes(context.request.method)) return;
-  const headers = context.request.headers, origin = headers.get("origin");
-  const allowed = [new URL(context.request.url).origin];
-  const publicBase = setting(context,"JHSS_PUBLIC_BASE_URL");
-  if (publicBase) allowed.push(new URL(publicBase).origin);
-  if (headers.get("sec-fetch-site")==="cross-site" || (origin && !allowed.includes(origin))) {
+function checkOrigin(req) {
+  const origin=req.headers.get("origin");
+  if (new URL(req.url).origin!==SITE || (origin!==null && origin!==SITE) || req.headers.get("sec-fetch-site")==="cross-site")
     rejectRequest(403,"请求来源无效");
-  }
 }
-async function limitedBody(request, maxBytes) {
-  if (Number(request.headers.get("content-length")) > maxBytes) rejectRequest(413,"请求体过大");
-  const reader=request.body?.getReader();
-  if (!reader) rejectRequest(400,"缺少请求体");
+function verifyWriteOrigin({request:req}) {
+  checkOrigin(req);
+  if (["GET","HEAD","OPTIONS"].includes(req.method)) return;
+  const h=req.headers;
+  let origin=h.get("origin");
+  if (origin===null) { try {origin=new URL(h.get("referer")).origin;}catch(_){} }
+  if (origin!==SITE || h.get("x-requested-with")!=="JHSS-Baofen") rejectRequest(403,"请从本站提交");
+  if (!/^application\/json(?:\s*;|$)/i.test(h.get("content-type")||"")) rejectRequest(415,"需要 JSON 请求");
+}
+function signingKey(ctx) {
+  const s=setting(ctx,"BAOFEN_SESSION_SECRET");
+  if (!/^[a-f0-9]{64}$/.test(s)) rejectRequest(503,"会话密钥尚未配置");
+  return s;
+}
+async function macKey(key,usage) {
+  return crypto.subtle.importKey("raw",utf8.encode(key),{name:"HMAC",hash:"SHA-256"},false,[usage]);
+}
+async function sign(ctx,message) {
+  return hex(await crypto.subtle.sign("HMAC",await macKey(signingKey(ctx),"sign"),utf8.encode(message)));
+}
+// Delegate MAC comparison to the native WebCrypto implementation. Never compare hex MACs as strings.
+async function timingSafeEqual(secret,input,sig) {
+  if (!/^[a-f0-9]{64}$/.test(sig)) return false;
+  return crypto.subtle.verify("HMAC",await macKey(secret,"verify"),unhex(sig),input);
+}
+async function requireStaff(ctx,leader=false) {
+  const token=(ctx.request.headers.get("cookie")||"").split(/;\s*/).find(t=>t.startsWith(COOKIE+"="))?.slice(COOKIE.length+1);
+  const m=/^v1\.(teacher|leader)\.(\d{10})\.([0-9a-f]{32})\.([a-f0-9]{64})$/.exec(token||"");
+  const now=Math.floor(Date.now()/1000);
+  if (!m || +m[2]<=now || +m[2]>now+SESSION_SECONDS ||
+      !await timingSafeEqual(signingKey(ctx),utf8.encode("session:"+token.slice(0,-65)),m[4]))
+    rejectRequest(401,"请登录教师工作台");
+  checkOrigin(ctx.request);
+  if (leader && m[1]!=="leader") rejectRequest(403,"此操作仅限组长");
+  return {role:m[1],expires:+m[2],sid:m[3]};
+}
+async function limitedBody(request,maxBytes) {
+  const cl=Number(request.headers.get("content-length"));
+  if (Number.isFinite(cl) && cl>maxBytes) rejectRequest(413,"请求体过大");
+  if (Number.isFinite(cl) && cl>0 && typeof request.arrayBuffer==="function") {
+    const ab=await request.arrayBuffer();
+    if (ab.byteLength>maxBytes) rejectRequest(413,"请求体过大");
+    if (ab.byteLength===0) rejectRequest(400,"缺少请求体");
+    return new Uint8Array(ab);
+  }
+  const reader=request.body?.getReader?.();
+  if (!reader) {
+    if (typeof request.arrayBuffer==="function") {
+      const ab=await request.arrayBuffer();
+      if (ab.byteLength>maxBytes) rejectRequest(413,"请求体过大");
+      if (ab.byteLength===0) rejectRequest(400,"缺少请求体");
+      return new Uint8Array(ab);
+    }
+    rejectRequest(400,"缺少请求体");
+  }
   const chunks=[]; let length=0;
   try {
-    while (true) {
+    while(true){
       const {value,done}=await reader.read();
-      if (done) break;
-      length+=value.byteLength;
-      if (length>maxBytes) { await reader.cancel(); rejectRequest(413,"请求体过大"); }
-      chunks.push(value);
+      if(done) break;
+      const view=value instanceof Uint8Array ? value
+        : ArrayBuffer.isView(value) ? new Uint8Array(value.buffer,value.byteOffset,value.byteLength)
+        : value instanceof ArrayBuffer ? new Uint8Array(value)
+        : utf8.encode(String(value));
+      length+=view.byteLength;
+      if(length>maxBytes){await reader.cancel();rejectRequest(413,"请求体过大");}
+      chunks.push(view);
     }
-  } finally { reader.releaseLock(); }
+  } finally {reader.releaseLock();}
+  if(length===0) rejectRequest(400,"缺少请求体");
   const bytes=new Uint8Array(length); let offset=0;
-  for (const chunk of chunks) { bytes.set(chunk,offset); offset+=chunk.byteLength; }
+  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
   return bytes;
 }
 function parseBody(bytes) {
-  try { return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes)); }
-  catch (_) { rejectRequest(400,"需要有效的 UTF-8 JSON 请求体"); }
+  let body;
+  try {body=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));}
+  catch(_){rejectRequest(400,"需要有效的 UTF-8 JSON 请求体");}
+  function visit(v,depth) {
+    if(typeof v==="number"&&!Number.isFinite(v)) rejectRequest(400,"数值越界");
+    if(!v || typeof v!=="object")return;
+    if(depth>24)rejectRequest(400,"数据嵌套过深");
+    for(const key of Object.keys(v)){
+      if(["__proto__","prototype","constructor"].includes(key))rejectRequest(400,"不支持的字段");
+      visit(v[key],depth+1);
+    }
+  }
+  visit(body,1);
+  return body;
+}
+// Separate namespaced, immutable rate receipts. onlyIfNew serializes competing isolates.
+// The pointer is a hint only. Even if it regresses the next conditional write cannot skip a receipt.
+async function limitState(ctx,scope,identity) {
+  const key="guard-v1/"+scope+"/"+await sign(ctx,"limit:"+scope+":"+identity)+"/";
+  const store=getStrongStore(ctx), opts={type:"json",consistency:"strong"};
+  const pointer=key+"head.json";
+  let row=await store.get(pointer,opts) || {seq:0,n:0,until:0};
+  const next=()=>key+(row.seq+1)+".json";
+  async function refresh(){
+    for(let i=0;i<12;i++){
+      const saved=await store.get(next(),opts);
+      if(!saved)return;
+      row=saved;
+    }
+    rejectRequest(429,"访问频繁，请稍后重试");
+  }
+  await refresh();
+  function check(){
+    if(row.until>Date.now() && row.n>=(scope==="login"?5:60))
+      rejectRequest(429,scope==="login"?"登录尝试过多，已锁定 15 分钟":"分享过于频繁，请稍后再试");
+  }
+  check();
+  return async success=>{
+    for(let tryNo=0;tryNo<12;tryNo++){
+      check();
+      const now=Date.now(), login=scope==="login";
+      const n=login && success ? 0 : (row.until>now ? row.n:0)+1;
+      const until=login ? now+900000 : row.until>now ? row.until : now+60000;
+      const receipt={seq:row.seq+1,n,until};
+      try {await store.setJSON(next(),receipt,{onlyIfNew:true,cacheControl:"no-store"});}
+      catch(err){if(err.code!=="PRECONDITION_FAILED")throw err;await refresh();continue;}
+      row=receipt;
+      await store.setJSON(pointer,row,{cacheControl:"no-store"});
+      if(login)check();
+      return;
+    }
+    rejectRequest(429,"请求过多");
+  };
 }
 // END EDGE ACCESS CHECKS
 
@@ -104,7 +198,7 @@ function getStrongStore(context) {
 // 存储于同一个 EdgeOne Blob 存储桶 (jhss-baofen-shared) 的 shares/<id>.json 路径下。
 // 仅保存脱敏后的家长展示数据，绝不存储小题得分明细与算法系数。
 
-function cleanText(value,limit=600) { return typeof value==="string"?value.trim().slice(0,limit):""; }
+function cleanText(value,limit=600) { return typeof value==="string"?value.replace(/(?:\+?86[ -]?)?1[3-9](?:[ -]?\d){9}/g,"[已隐藏]").replace(/[<>\x00-\x08]/g,"").trim().slice(0,limit):""; }
 function shareView(body) {
   if (!body || typeof body !== "object" || !cleanText(body.student_name,40) || !Array.isArray(body.subjects) || !body.subjects.length || body.subjects.length>5) {
     rejectRequest(400,"缺少有效的家长报告内容");
@@ -114,30 +208,33 @@ function shareView(body) {
   const fields=(obj,keys)=>Object.fromEntries(keys.map(k=>[k,cleanText(obj?.[k])]));
   const mark=v=>Number.isFinite(v)?Math.max(0,Math.min(1000,v)):0;
   const pct=v=>Math.min(100,mark(v));
-  const color=v=>/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)?v:"#582498";
+  const color=v=>typeof v==="string" && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)?v:"#582498";
   const rows=(v,map,n=16)=>list(v,n).filter(x=>x && typeof x==="object" && !Array.isArray(x)).map(map);
-  const topics=v=>rows(v,x=>({...fields(x,["name","level","subHint"]),pct:pct(x.pct),color:color(x.color),weakPoints:strings(x.weakPoints,16)}),80);
   const subjects=rows(body.subjects,s=>{
     if (!["语文","数学","英语","物理","化学"].includes(s.subject)) rejectRequest(400,"报告学科无效");
     return {...fields(s,["subject","target_short","target_display","teacher","radar_title"]),target_eligible:s.target_eligible===true,
       is_grade_subject:s.is_grade_subject===true,current_total:mark(s.current_total),full_mark:mark(s.full_mark),
       abilities:rows(s.abilities,x=>({...fields(x,["name","short","level","comment"]),score100:pct(x.score100),tested:x.tested===true,color:color(x.color),weakLeaves:strings(x.weakLeaves,16)}),10),
-      knowledge_topics:topics(s.knowledge_topics), sections:topics(s.sections),
       weak_items:rows(s.weak_items,x=>({...fields(x,["topic","section","path","cause","fix","lessonHint","examTag"]),priority:Number.isSafeInteger(x.priority)?x.priority:cleanText(x.priority,80),badgeTone:["p1","p2","p3"].includes(x.badgeTone)?x.badgeTone:""}),8),
-      diagnosis_cards:rows(s.diagnosis_cards,x=>fields(x,["title","text"]),12),
       stages:rows(s.stages,x=>({...fields(x,["season","range","name","modules","goal","habit"]),focus:strings(x.focus,16)}),24)};
   },5);
+  if(new Set(subjects.map(s=>s.subject)).size!==subjects.length)rejectRequest(400,"一份报告每科只能出现一次");
   if(subjects.length!==body.subjects.length)rejectRequest(400,"报告学科格式无效");
-  return {student_name:cleanText(body.student_name,40),date:cleanText(body.date,24),advisor:cleanText(body.advisor,48),note:cleanText(body.note,600),subjects};
+  const name=Array.from(cleanText(body.student_name,40));
+  if(!name.length)rejectRequest(400,"请核对学员姓名");
+  return {student_name:name[0]+"同学",date:cleanText(body.date,24),advisor:cleanText(body.advisor,48),note:cleanText(body.note,600),subjects};
 }
 function configuredSharePage(context) {
   const base=setting(context,"JHSS_SHARE_BASE_URL");
-  if (!base) return "./share.html";
-  let parsed;
-  try { parsed=new URL(base); } catch (_) { rejectRequest(503,"分享地址配置无效"); }
-  if (!["https:","http:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) rejectRequest(503,"分享地址配置无效");
-  if (!parsed.pathname.endsWith(".html")) parsed.pathname=parsed.pathname.replace(/\/$/,"")+"/share.html";
-  return parsed.toString();
+  if(base && ![SITE,SITE+"/",SITE+"/share.html"].includes(base))rejectRequest(503,"分享页面须为本站");
+  return "./share.html";
+}
+async function verifyShare(ctx,id){
+  const m=/^jh[a-f0-9]{32}\.(\d{13})\.([a-f0-9]{64})$/.exec(id);
+  if(!m)rejectRequest(/^jh[0-9a-z_-]{4,32}$/i.test(id)?410:400,"请联系老师重新分享");
+  if(!await timingSafeEqual(signingKey(ctx),utf8.encode("family:"+id.slice(0,-65)),m[2]))rejectRequest(403,"分享无效");
+  if(+m[1]<=Date.now() || +m[1]>Date.now()+MAX_AGE_MS)rejectRequest(410,"分享已过期");
+  return +m[1];
 }
 async function receiptHash(value) {
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
@@ -146,20 +243,28 @@ async function receiptHash(value) {
 export async function onRequest(context) {
   const req=context.request, method=req.method.toUpperCase();
   try {
+    if(method==="OPTIONS")return jsonResp({ok:true});
     if (method==="GET") {
-      const id=new URL(req.url).searchParams.get("id") || "";
-      if (/^jh[0-9a-z_-]{4,30}$/i.test(id)) return jsonResp({detail:"旧分享已失效，请联系老师重新分享"},410);
-      if (!/^jh[0-9a-f]{32}$/.test(id)) return jsonResp({detail:"分享编号无效"},400);
+      const params=new URL(req.url).searchParams;
+      if(params.getAll("id").length!==1)rejectRequest(400,"分享编号无效");
+      const id=params.get("id");
+      const signedExpiry=await verifyShare(context,id);
+      if((req.headers.get("accept")||"").includes("text/html")){
+        return new Response(null,{status:302,headers:{...policyHeaders,"Location":SITE+"/share.html?share="+id,"Cache-Control":"no-store"}});
+      }
       const plan=await getStrongStore(context).get("shares/"+id+".json",{type:"json",consistency:"strong"});
       if (!plan) return jsonResp({detail:"分享不存在"},404);
       const created=Date.parse(plan.created_at),expiry=Date.parse(plan.expires_at),now=Date.now();
-      if (plan.id!==id || plan.version!==2 || !(created<=now && now<expiry && expiry<=created+MAX_AGE_MS)) return jsonResp({detail:"分享已到期，请联系老师重新分享"},410);
-      return jsonResp({ok:true,plan:{...shareView(plan),id,version:2,created_at:plan.created_at,expires_at:plan.expires_at}});
+      if (plan.id!==id || plan.version!==3 || signedExpiry!==expiry || !(created<=now && now<expiry && expiry<=created+MAX_AGE_MS)) return jsonResp({detail:"分享已到期，请联系老师重新分享"},410);
+      const maxAge=Math.min(300, Math.floor((expiry-now)/1000));
+      return jsonResp({ok:true,plan:shareView(plan)},200,{"Cache-Control":"private, max-age="+maxAge,"Vary":"Accept, Origin"});
     }
     if (method!=="POST") return jsonResp({detail:"不支持的请求方式"},405);
-    await requireStaff(context);verifyWriteOrigin(context);
-    const body=parseBody(await limitedBody(req,260000));
-    if(body?.action==="revoke" && /^jh[a-f0-9]{32}$/.test(body.id) && typeof body.receipt==="string"){
+    const staff=await requireStaff(context);
+    verifyWriteOrigin(context);
+    const body=parseBody(await limitedBody(req,120*1024));
+    if(body?.action==="revoke" && typeof body.id==="string" && typeof body.receipt==="string"){
+      await verifyShare(context,body.id);
       const store=getStrongStore(context),key="shares/"+body.id+".json",opts={type:"json",consistency:"strong"};
       const prior=await store.get(key,opts);
       if(!prior || prior.receipt_hash!==await receiptHash(body.receipt))return jsonResp({ok:false},403);
@@ -170,10 +275,15 @@ export async function onRequest(context) {
     const receipt=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
     clean.receipt_hash=await receiptHash(receipt);
     const page=configuredSharePage(context);
+    const commit=await limitState(context,"share",staff.sid);
+    await commit(false);
     const store=getStrongStore(context), created_at=new Date(now).toISOString(), expires_at=new Date(now+MAX_AGE_MS).toISOString();
     for (let i=0;i<3;i++) {
-      const id="jh"+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
-      try { await store.setJSON("shares/"+id+".json",{...clean,id,version:2,created_at,expires_at},{cacheControl:"no-store",onlyIfNew:true}); }
+      const prefix="jh"+randomHex(16)+"."+(now+MAX_AGE_MS);
+      const id=prefix+"."+await sign(context,"family:"+prefix);
+      const snapshot={...clean,id,version:3,created_at,expires_at};
+      if(utf8.encode(JSON.stringify(snapshot)).length>120*1024)rejectRequest(413,"请精简报告内容");
+      try { await store.setJSON("shares/"+id+".json",snapshot,{cacheControl:"no-store",onlyIfNew:true}); }
       catch(err){if(err.code==="PRECONDITION_FAILED")continue;throw err;}
       const url=page+"?share="+id;
       return jsonResp({ok:true,id,url,expires_at,receipt});

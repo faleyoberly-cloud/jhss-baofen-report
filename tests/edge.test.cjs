@@ -3,8 +3,9 @@ const test=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const {webcrypto,createHmac}=require("node:crypto"),{spawnSync}=require("node:child_process");
 const root=path.join(__dirname,".."),read=name=>fs.readFileSync(path.join(root,name),"utf8");
-const rules=JSON.parse(read("data/rules.json")),fixtureEnv={JHSS_STAFF_PROXY_SECRET:"local-staff-fixture",JHSS_MP_WEBHOOK_SECRET:"local-push-fixture",JHSS_MP_API_TOKEN:"local-token-fixture"};
-const staff={"X-JHSS-Staff-Key":fixtureEnv.JHSS_STAFF_PROXY_SECRET},admin={...staff,"X-JHSS-Staff-Role":"admin"};
+const rules=JSON.parse(read("data/rules.json"));
+const {site,env:fixtureEnv,session}=require("./session-fixture.cjs");
+const staff=session("teacher"),admin=session("leader");
 const stateKey="shared_db_v1.json",copy=structuredClone;
 function localStore() {
   const entries=new Map([[stateKey,{version:1,papers:[],rules:copy(rules),students:{},rules_calibration_version:1}]]); let reads=0,conflicts=0;
@@ -16,13 +17,14 @@ function handler(name,store) {
   const f=vm.runInNewContext(source+"\ngetStrongStore=()=>fixtureStore;onRequest",{fixtureStore:store,Request,Response,Headers,URL,URLSearchParams,Uint8Array,TextDecoder,TextEncoder,crypto:webcrypto,structuredClone,setTimeout,console});
   return async(method,search="",body,headers={},env=fixtureEnv)=>{
     const raw=typeof body==="string"?body:JSON.stringify(body);
-    const response=await f({env,request:new Request("https://fixture.invalid/api/"+name+search,{method,body:raw,headers}),waitUntil(p){p.catch(()=>{})}});
+    if(headers===signedWebhook) headers=signature(body);
+    const response=await f({env,request:new Request(site+"/api/"+name+search,{method,body:raw,headers}),waitUntil(p){p.catch(()=>{})}});
     return {status:response.status,headers:response.headers,data:await response.json()};
   };
 }
 const sample={workOrderId:"order-one",student:{studentName:"合成学生",studentNo:"SYNTH-1"},productLineId:"350848578677248000",gradeId:"910000000000000002",subjectId:"910000000000000082",subjectName:"数学",evaluationType:"STAGE",validity:"VALID",reviewStatus:"COMPLETED",examMonth:"2026-12",paperId:"fixture-12",paperName:"合成阶段考",reviewedAt:"2026-12-05T09:00:00+08:00",questionScores:[{displayNo:"1",questionId:"qa",fullScore:100,earnedScore:55,difficulty:"EASY",tag:"合成待核对"}]};
-const bearer={Authorization:"Bearer "+fixtureEnv.JHSS_MP_API_TOKEN};
-function signature(body){const t=String(Math.floor(Date.now()/1000)),raw=JSON.stringify(body);return {"X-JHSS-Timestamp":t,"X-JHSS-Signature":createHmac("sha256",fixtureEnv.JHSS_MP_WEBHOOK_SECRET).update(t+"."+raw).digest("hex")};}
+const signedWebhook=Symbol("signed webhook");
+function signature(body){const t=String(Math.floor(Date.now()/1000)),raw=JSON.stringify(body);return {"X-JHSS-Timestamp":t,"X-JHSS-Signature":createHmac("sha256",fixtureEnv.JHSS_MP_HMAC_SECRET).update(t+"."+raw).digest("hex")};}
 test("trusted roles and signature are checked before reading storage",async()=>{
  const s=localStore(),push=handler("middle-platform-sync",s),cloud=handler("cloud-state",s),share=handler("share-plan",s);
  assert.equal((await push("POST","",sample,{},{})).status,503);
@@ -31,19 +33,19 @@ test("trusted roles and signature are checked before reading storage",async()=>{
  assert.equal((await cloud("POST","",{action:"update_rules",rules},staff)).status,403);
  assert.equal((await cloud("GET","?op=backup",undefined,staff)).status,403);
  assert.equal((await cloud("POST","",{action:"set_security"},{...admin,origin:"https://different.invalid"})).status,403);
- assert.equal((await push("POST","",sample,{...bearer,"X-JHSS-Timestamp":"incomplete"})).status,401);assert.equal(s.reads,0);
+ assert.equal((await push("POST","",sample,{Authorization:"Bearer ignored","X-JHSS-Timestamp":"incomplete"})).status,401);assert.equal(s.reads,0);
  const got=await push("POST","",sample,signature(sample));assert.equal(got.status,200,JSON.stringify(got.data));assert.equal(got.data.auth_mode,"hmac_sha256");
 });
 test("family share reads a bounded independent projection, expires and uses only-if-new",async()=>{
  const s=localStore(),share=handler("share-plan",s);const payload={student_name:"合成学生",student_no:"NOT-PUBLIC",subjects:[{subject:"数学",target_display:"参考 70",scores:{q1:66},abilities:[{name:"运算",score100:66,studentNo:"NOT-PUBLIC"}]}]};
- const created=await share("POST","",payload,staff);assert.equal(created.status,200);assert.match(created.data.id,/^jh[0-9a-f]{32}$/);assert.equal(created.data.url,"./share.html?share="+created.data.id);
- const get=()=>share("GET","?id="+created.data.id);const got=await get();assert.equal(got.status,200);assert.match(got.headers.get("cache-control"),/no-store/);assert(!JSON.stringify(got.data).includes("NOT-PUBLIC"));assert(!JSON.stringify(got.data).includes('"scores"'));
+ const created=await share("POST","",payload,staff);assert.equal(created.status,200);assert.match(created.data.id,/^jh[0-9a-f]{32}\.\d{13}\.[0-9a-f]{64}$/);assert.equal(created.data.url,"./share.html?share="+created.data.id);
+ const get=()=>share("GET","?id="+created.data.id);const got=await get();assert.equal(got.status,200);assert.match(got.headers.get("cache-control"),/^private, max-age=300$/);assert(!JSON.stringify(got.data).includes("NOT-PUBLIC"));assert(!JSON.stringify(got.data).includes('"scores"'));
  s.entries.get("shares/"+created.data.id+".json").expires_at=new Date(0).toISOString();assert.equal((await get()).status,410);
  assert.equal((await share("GET","?id=jh0000000000")).status,410);
 });
 test("work-order retries preserve independent records and recompute admission against the winning journal",async()=>{
  const store=localStore(),push=handler("middle-platform-sync",store),cloud=handler("cloud-state",store);
- const send=r=>push("POST","",r,bearer);
+ const send=r=>push("POST","",r,signedWebhook);
  const first=await send(sample);assert.equal(first.status,200,JSON.stringify(first.data));assert.equal(first.data.guarantee_calc.eligible,false);assert(!first.data.report_preview_url.includes("studentId="));
  const count=store.entries.size;
  assert.equal((await send(sample)).data.status,"duplicate");assert.equal(store.entries.size,count);
@@ -136,7 +138,7 @@ test("synthetic HTTP contract parity across all six gates and source revisions",
     const store=localStore(),edge=handler("middle-platform-sync",store);
     if(Object.keys(recordCase.config).length) assert.equal((await edge("PUT","?op=config",recordCase.config,admin)).status,200);
     for (const [j,record] of recordCase.records.entries()) {
-      const reply=await edge("POST","",record,bearer);
+      const reply=await edge("POST","",record,signedWebhook);
       compareOutcomes(reply,native[i][j],recordCase.expected[j],recordCase.name);
     }
   });
@@ -144,7 +146,7 @@ test("synthetic HTTP contract parity across all six gates and source revisions",
 
 test("teacher correction survives a duplicate delivery and a subsequent source revision preserves teacher notes",async()=>{
   const store=localStore(),push=handler("middle-platform-sync",store),cloud=handler("cloud-state",store);
-  const send=record=>push("POST","",record,bearer);
+  const send=record=>push("POST","",record,signedWebhook);
   const initial=await send(sample);
   const pid=initial.data.paper_id,sid=initial.data.student_id;
   const entered=(await cloud("GET","",undefined,staff)).data.db.students[pid][0];
@@ -173,7 +175,7 @@ test("conditional conflict rechecks an admin gate before committing a work order
     }
     return set(key,record,options);
   };
-  const response=await push("POST","",sample,bearer);
+  const response=await push("POST","",sample,signedWebhook);
   assert.equal(response.data.reason_code,"SYNC_DISABLED");assert.equal(store.conflicts,1);
   const state=(await cloud("GET","",undefined,staff)).data.db;
   assert.equal(state.mp_config.enabled,false);assert.equal(state.papers.length,0);assert.equal(Object.keys(state.students).length,0);
@@ -187,7 +189,7 @@ test("batch handles each record atomically and retry completes an interrupted st
     return set(key,value,options);
   };
   const interruptedRecord={...sample,workOrderId:"fixture-incomplete"};
-  const batch=()=>push("POST","?op=batch",{records:[sample,interruptedRecord,{...sample,workOrderId:"fixture-skipped",examMonth:"2026-11"}]},bearer);
+  const batch=()=>push("POST","?op=batch",{records:[sample,interruptedRecord,{...sample,workOrderId:"fixture-skipped",examMonth:"2026-11"}]},signedWebhook);
   const first=await batch();assert.equal(first.data.summary.imported,1);assert.equal(first.data.summary.errors,1);assert.equal(first.data.summary.skipped,1);
   const partial=(await cloud("GET","",undefined,staff)).data.db;
   assert.equal(partial.students["mp_fixture-12"].length,1);
@@ -200,8 +202,9 @@ test("a bad family base is rejected before any snapshot is stored; malformed sav
   const count=store.entries.size;
   const invalid=await share("POST","",payload,staff,{...fixtureEnv,JHSS_SHARE_BASE_URL:"relative-value"});
   assert.equal(invalid.status,503);assert.equal(store.entries.size,count);
-  const created=await share("POST","",payload,staff,{...fixtureEnv,JHSS_SHARE_BASE_URL:"https://family.invalid/baofen"});
-  assert.equal(created.status,200);assert.match(created.data.url,/^https:\/\/family\.invalid\/baofen\/share\.html\?share=jh/);
+  assert.equal((await share("POST","",payload,staff,{...fixtureEnv,JHSS_SHARE_BASE_URL:"https://family.invalid/baofen"})).status,503);
+  const created=await share("POST","",payload,staff,{...fixtureEnv,JHSS_SHARE_BASE_URL:site});
+  assert.equal(created.status,200);assert.match(created.data.url,/^\.\/share\.html\?share=jh/);
   const id=created.data.id,key="shares/"+id+".json",saved=store.entries.get(key);
   for (const patch of [{id:"other"},{version:1},{created_at:new Date(Date.now()+600000).toISOString()},{expires_at:new Date(Date.now()+31*86400000).toISOString()}]) {
     store.entries.set(key,{...saved,...patch});

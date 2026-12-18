@@ -19,7 +19,7 @@ const shellScripts = ['scoring.js', 'syllabus.js', 'knowledge-diagnosis.js', 'pa
 const shellStyles = ['styles.css', 'plan.css', 'plan-ui.css', 'share-view.css'];
 const familyAssets = ['share-view.css', 'parent-copy.js', 'plan-print.js', 'share-view.js', 'share-boot.js', 'pdf-export.js', 'logo-dark.png'];
 const testAssets = new Set([...shellScripts, ...shellStyles, ...familyAssets, 'logo-light.png']);
-const token = 'jh00000000000000000000000000000001';
+const token = 'jh'+'0'.repeat(32)+'.1900000000000.'+'a'.repeat(64);
 const identityOptions = {strictIdentity: true, preferCurrent: true};
 
 function contextData() {
