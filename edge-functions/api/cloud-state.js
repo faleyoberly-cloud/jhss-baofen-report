@@ -803,8 +803,21 @@ function patchConfig(current,patch) {
 
 // Reverse lexicographic keys put the highest completed snapshot first.
 // The V1 key remains a compatibility snapshot. The journal is authoritative.
+const HEAD_KEY = "head-v1.json";
+const SAFE_CLIENT_EVENTS = new Set(["upsert_student", "delete_student", "patch_contracts", "set_leader_lock", "update_rules", "set_mp_config"]);
 const checkpointPrefix = "snapshots-v3/";
 const checkpointKey = v => checkpointPrefix + String(Number.MAX_SAFE_INTEGER - v).padStart(16, "0") + ".json";
+async function writeHead(store, db) {
+  if (!db || !db.version) return;
+  try {
+    await store.setJSON(HEAD_KEY, {version: db.version, updated_at: db.updated_at || Date.now(), cal: db.rules_calibration_version || 0}, {cacheControl: "no-store"});
+  } catch (_) {}
+}
+function runBg(context, promise) {
+  const safe = Promise.resolve(promise).catch(() => {});
+  if (typeof context?.waitUntil === "function") context.waitUntil(safe);
+  return safe;
+}
 async function latestSnapshot(store) {
   if (store.list) {
     try {
@@ -830,7 +843,8 @@ async function checkpoint(store, db) {
     if (err.code === "PRECONDITION_FAILED") return;
     console.warn("快照暂不可用，保留兼容检查点");
   }
-  await store.setJSON(STATE_KEY, db, opts);
+  await writeHead(store, db);
+  if (db.version % 32 === 0 || db.version <= 8) await store.setJSON(STATE_KEY, db, opts);
   if (store.delete && db.version > 48) await store.delete(checkpointKey(db.version - 48));
 }
 
@@ -914,8 +928,34 @@ async function processRequest(store, method, body, context, sinceVersion = 0) {
     }
     return {ok:true,cloud:true,initialized:true,unchanged:true,version:cached.version,updated_at:cached.updated_at};
   }
+  let observedHead = null;
+  // Cold-isolate fast path: avoid reading the ~1 MB full snapshot on unchanged or small-delta polls.
+  if (method === "GET" && !cached && sinceVersion > 0) {
+    observedHead = await store.get(HEAD_KEY, strongJSON).catch(() => null);
+    if (observedHead && observedHead.cal === BaofenStateModel.rulesCalibrationVersion && Number.isSafeInteger(observedHead.version)) {
+      if (observedHead.version === sinceVersion) {
+        if (!await store.get(journalKey(sinceVersion + 1), strongJSON)) {
+          return {ok: true, cloud: true, initialized: true, unchanged: true, version: sinceVersion, updated_at: observedHead.updated_at || null};
+        }
+      } else if (observedHead.version > sinceVersion && observedHead.version - sinceVersion <= 6) {
+        const sp = new URL(context.request.url).searchParams;
+        if (sp.get("delta") === "1" && sp.get("ev") === "1") {
+          const gap = observedHead.version - sinceVersion;
+          const batch = await Promise.all(Array.from({length: gap + 1}, (_, i) => store.get(journalKey(sinceVersion + 1 + i), strongJSON)));
+          const revs = batch.slice(0, gap), tail = batch[gap];
+          if (!tail && revs.every(r => r && SAFE_CLIENT_EVENTS.has(r.event?.action))) {
+            return {ok: true, cloud: true, initialized: true, from: sinceVersion, version: observedHead.version, updated_at: revs[revs.length - 1].updated_at || observedHead.updated_at || null, events: revs.map(r => r.event)};
+          }
+        }
+      }
+    }
+  }
   const requestId = typeof body?.request_id==="string" && /^[a-f0-9]{24}$/.test(body.request_id) ? body.request_id : null;
   let db = await readState(store, method === "GET",budget);
+  if (db && method === "GET" && (!observedHead || observedHead.version !== db.version || observedHead.cal !== db.rules_calibration_version)) {
+    const headTask = writeHead(store, db);
+    if (typeof context?.waitUntil === "function") context.waitUntil(headTask);
+  }
   if (!db && method === "GET") return publicState(null);
   if (!db) {
     if (body.action!=="init_seed") rejectRequest(503,"教师工作区尚未初始化");
@@ -979,10 +1019,15 @@ async function processRequest(store, method, body, context, sinceVersion = 0) {
     db.version++;
     db.updated_at = revision.updated_at;
     remember(db);
-    if (db.version % 8 === 0) {
+    const needCheckpoint = db.version % 8 === 0 || ["upsert_syllabuses", "replace_all", "import_students", "add_builtins"].includes(event.action);
+    if (needCheckpoint) {
       const task = checkpoint(store, db).catch(()=>console.warn("检查点写入失败，保留日志"));
       if (typeof context?.waitUntil === "function") context.waitUntil(task);
       else await task;
+    } else {
+      const hTask = writeHead(store, db);
+      if (typeof context?.waitUntil === "function") context.waitUntil(hTask);
+      else await hTask;
     }
     if (event.action === "calibrate_rules" && method !== "GET") {db=cloneObj(db);continue;}
     return publicState(db);

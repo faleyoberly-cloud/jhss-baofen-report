@@ -214,7 +214,7 @@
     } finally { clearTimeout(idle); clearTimeout(limit); }
   }
   async function cloudRequest(payload, sinceVersion = 0) {
-    const url = (!payload && sinceVersion > 0) ? `/api/cloud-state?since=${encodeURIComponent(sinceVersion)}&delta=1` : "/api/cloud-state";
+    const url = (!payload && sinceVersion > 0) ? `/api/cloud-state?since=${encodeURIComponent(sinceVersion)}&delta=1&ev=1` : "/api/cloud-state";
     const opts = payload ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)} : {};
     if (opts.body && new TextEncoder().encode(opts.body).length > 1000000)
       throw Object.assign(new Error("提交超过 1 MB，请拆分文件后再提交"),{status:413});
@@ -261,8 +261,14 @@
       }
       let changed = false;
       try {
-        const since = (DB.cloudBound && DB.version > 0 && !refresh) ? DB.version : (DB.cloudBound && silent && DB.version > 0 ? DB.version : 0);
+        const since = (DB.cloudBound && DB.version > 0 && Array.isArray(DB.papers) && DB.papers.length) ? DB.version : 0;
         let data = await cloudRequest(null, since);
+        if (Array.isArray(data.events) && !data.db) {
+          if (!DB.cloudBound || data.from !== DB.version) return true;
+          const nextDb = deepClone(DB);
+          for (const ev of data.events) BaofenStateModel.apply(nextDb, ev);
+          data.db = nextDb;
+        }
         if(data.students && !data.db) {
           if(!DB.cloudBound || data.from!==DB.version) return true;
           data.db={...DB,students:{...DB.students,...data.students}};
@@ -303,13 +309,15 @@
   }
   window.syncFromCloud = (refresh = true) => pullFromCloud(refresh, false);
   // Refresh a deferred view even when the next poll has no new revision.
+  // Poll every 30s (60s backoff when unavailable) to keep Blob traffic minimal even with 100+ open tabs.
   setInterval(async () => {
     if (familyPage() || document.visibilityState !== "visible" || !isShared() || inFlightPull) return;
     try {
-      if (Date.now()-CLOUD.lastPullAt>800) await pullFromCloud(true,true);
+      const minGap = CLOUD.unavailable ? 55000 : 25000;
+      if (Date.now()-CLOUD.lastPullAt > minGap) await pullFromCloud(true,true);
       if (window.baofenRefreshPending && !window.baofenEditing?.()) await refreshSharedViews();
     } catch(err) {window.baofenRefreshPending=true;CLOUD.lastError=err;updateCloudStatusUI();}
-  }, 3000+Math.random()*450);
+  }, 30000+Math.random()*5000);
   async function refreshPreviewState() {
     if (isShared() && !await pullFromCloud(false)) {
       throw CLOUD.lastError || Object.assign(new Error("无法读取云端最新数据"), {status:503});
