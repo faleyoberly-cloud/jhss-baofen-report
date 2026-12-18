@@ -27,8 +27,9 @@ export async function onRequest(ctx) {
     if(path.endsWith("/logout"))return jsonResp({ok:true},200,cookie("",0));
     const ip=req.eo?.clientIp || req.headers.get("eo-connecting-ip");
     if(typeof ip!=="string"||!ip)rejectRequest(503,"无法识别客户端地址");
-    const p=body?.password;
-    if(typeof p!=="string"||!p||p.length>256)rejectRequest(400,"请输入登录口令");
+    const rawPass=typeof body?.password==="string"?body.password.trim():"";
+    if(!rawPass||rawPass.length>256)rejectRequest(400,"请输入登录口令");
+    const p=/^[a-z0-9_-]{1,16}$/i.test(rawPass)?rawPass.toLowerCase():rawPass;
     const commit=await limitState(ctx,"login",ip);
     const [teacher,leader]=await Promise.all(["BAOFEN_TEACHER_PASS_HASH","BAOFEN_LEADER_PASS_HASH"].map(k=>matchPassword(p,setting(ctx,k))));
     if(teacher && leader) rejectRequest(503,"两级口令必须不同");
