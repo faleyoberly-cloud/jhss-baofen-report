@@ -38,7 +38,7 @@ export interface EvaluationWorkOrderRow {
 }
 
 export interface GuaranteeButtonProps {
-  /** 保分系统部署地址（内网反代如 "/baofen" 或云端 "https://jhss-baofen.online"） */
+  /** 保分系统的中台同源反代路径，默认 "/baofen"。独立站限制跨域嵌入。 */
   baofenBaseUrl?: string;
   /** 当前中台登录老师姓名，透传给保分报告作为默认规划顾问/主讲落款 */
   currentUserName?: string;

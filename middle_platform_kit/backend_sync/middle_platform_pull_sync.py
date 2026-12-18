@@ -10,11 +10,11 @@
 环境变量：
   MP_BASE_URL             必填，由公司配置的中台 API 地址
   MP_AUTH_HEADER          中台接口鉴权头（如 "Bearer <内部服务Token>"）
-  BAOFEN_BASE_URL         保分系统地址（如 http://baofen-svc:8765 或 https://jhss-baofen.online）
+  BAOFEN_BASE_URL         保分系统地址（如 http://baofen-svc:8765 或 https://baofen.jhss.vip）
   BAOFEN_WEBHOOK_ENDPOINT 可选；默认 FastAPI 走 /api/middle-platform/work-order-graded，
                           EdgeOne 走 /api/middle-platform-sync
-  JHSS_MP_WEBHOOK_SECRET  HMAC-SHA256 签名密钥（与保分系统环境变量一致）
-  JHSS_MP_API_TOKEN       可选内网 Bearer Token
+  JHSS_MP_WEBHOOK_SECRET  HMAC-SHA256 签名密钥（对接 EdgeOne 时与接收端 JHSS_MP_HMAC_SECRET 值一致）
+  JHSS_MP_API_TOKEN       仅 FastAPI 可选内网 Bearer Token
   SYNC_LOOKBACK_DAYS      每次拉取回溯天数，默认 31 天
   DRY_RUN                 设为 "1" 时仅拉取并打印命中列表，不写入保分系统
 """

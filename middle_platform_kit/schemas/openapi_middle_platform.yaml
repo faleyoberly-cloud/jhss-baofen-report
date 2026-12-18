@@ -2,6 +2,7 @@ openapi: 3.1.0
 info:
   title: 家辉保分报告中台接口
   version: 3.7.1
+  description: 此契约描述中台挂载的 FastAPI 服务。EdgeOne 路径仅供对照，其机器推送只接受 HMAC，员工查询使用站内会话。
 servers:
   - url: /baofen
     description: 中台已认证的反向代理挂载
@@ -19,7 +20,7 @@ components:
     MachineBearer:
       type: http
       scheme: bearer
-      description: 显式配置机器令牌后可使用，Bearer 请求省略签名头
+      description: 仅 FastAPI 显式配置机器令牌后可使用，Bearer 请求省略签名头
     StaffGateway:
       type: apiKey
       in: header

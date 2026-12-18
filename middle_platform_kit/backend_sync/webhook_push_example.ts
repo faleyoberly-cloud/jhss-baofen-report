@@ -5,9 +5,9 @@ import crypto from "crypto";
  */
 export interface BaofenPushOptions {
   webhookUrl: string;      // 内网 FastAPI: http://baofen-svc:8765/api/middle-platform/work-order-graded
-                           // EdgeOne 云端: https://jhss-baofen.online/api/middle-platform-sync
-  webhookSecret?: string;  // HMAC-SHA256 签名密钥 (JHSS_MP_WEBHOOK_SECRET)
-  apiToken?: string;       // 可选 Bearer Token (JHSS_MP_API_TOKEN)
+                           // EdgeOne 云端: https://baofen.jhss.vip/api/middle-platform-sync
+  webhookSecret?: string;  // HMAC-SHA256 签名密钥，接收端为 FastAPI 的 JHSS_MP_WEBHOOK_SECRET 或 EdgeOne 的 JHSS_MP_HMAC_SECRET
+  apiToken?: string;       // 仅 FastAPI 可选 Bearer Token (JHSS_MP_API_TOKEN)
 }
 
 export async function pushWorkOrderToBaofen(
